@@ -106,7 +106,7 @@ MESHX_TEST("Conformal 3D volume tets share boundary vertices with H5M and export
       {0, 1, 5}, {0, 5, 4}, {2, 3, 7}, {2, 7, 6},
       {0, 4, 7}, {0, 7, 3}, {1, 2, 6}, {1, 6, 5},
   };
-  FacetVolume vol{1, "breeder", "Li4SiO4", {0}, {}};
+  FacetVolume vol{1, "breeder", "Li4SiO4", {0}, {}, 0, {}};
   for (const auto& t : s.tris) vol.tets.push_back({t[0], t[1], t[2], 8});
   fm.surfaces.push_back(std::move(s));
   fm.volumes.push_back(std::move(vol));
@@ -173,7 +173,7 @@ MESHX_TEST("H5M reader expands MOAB MESHSET_RANGE (0x08) sets and CATEGORY=Group
         {0, 4, 7}, {0, 7, 3}, {1, 2, 6}, {1, 6, 5},
     };
     fm.surfaces.push_back(std::move(s));
-    fm.volumes.push_back(FacetVolume{1, "blk", "steel", {0}, {}});
+    fm.volumes.push_back(FacetVolume{1, "blk", "steel", {0}, {}, 0, {}});
     MESHX_REQUIRE(write_h5m(make_dagmc_model(std::move(fm)), h5m_moab.string()).is_ok());
 
     // Rewrite sets/list + sets/contents to MOAB MESHSET_RANGE (0x08 | 0x02 = 10) [start, count]
@@ -234,7 +234,7 @@ MESHX_TEST("H5M reader loads optional /tstt/elements/Tet4/connectivity into volu
     s.tris = {{0,3,2},{0,2,1},{4,5,6},{4,6,7},{0,1,5},{0,5,4},
               {2,3,7},{2,7,6},{0,4,7},{0,7,3},{1,2,6},{1,6,5}};
     fm.surfaces.push_back(std::move(s));
-    fm.volumes.push_back(FacetVolume{1, "Solid_1", "steel", {0}, {}});
+    fm.volumes.push_back(FacetVolume{1, "Solid_1", "steel", {0}, {}, 0, {}});
     MESHX_REQUIRE(write_h5m(make_dagmc_model(std::move(fm)), h5m_tet.string()).is_ok());
 
     hid_t f = H5Fopen(h5m_tet.string().c_str(), H5F_ACC_RDWR, H5P_DEFAULT);

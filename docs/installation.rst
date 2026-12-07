@@ -6,20 +6,48 @@ MeshX targets zero-hassle native desktop/CLI usage on Linux as well as full scri
 1. Native Ubuntu ``.deb`` Package (Recommended for End Users)
 -------------------------------------------------------------
 
-Build and install the native Debian package (uses system OpenCASCADE, HDF5, Gmsh, and Qt6 — no Conda needed):
+Download the prebuilt Ubuntu 24.04 or 26.04 (``amd64``) Debian package from `GitHub Releases <https://github.com/approx-infinity/MeshX/releases>`_:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 16 24 60
+
+   * - Version
+     - Platform
+     - Package Download
+   * - ``0.1.0``
+     - Ubuntu 24.04 (``amd64``)
+     - `meshx_0.1.0-ubuntu24.04_amd64.deb <https://github.com/approx-infinity/MeshX/releases/latest/download/meshx_0.1.0-ubuntu24.04_amd64.deb>`_
+   * - ``0.1.0``
+     - Ubuntu 26.04 (``amd64``)
+     - `meshx_0.1.0-ubuntu26.04_amd64.deb <https://github.com/approx-infinity/MeshX/releases/latest/download/meshx_0.1.0-ubuntu26.04_amd64.deb>`_
+
+Install from the terminal (automatically resolves runtime OpenCASCADE, HDF5, Gmsh, and Qt6 dependencies — no Conda needed):
+
+.. code-block:: bash
+
+   # Ubuntu 24.04
+   wget https://github.com/approx-infinity/MeshX/releases/latest/download/meshx_0.1.0-ubuntu24.04_amd64.deb
+   sudo apt install ./meshx_0.1.0-ubuntu24.04_amd64.deb
+
+   # Ubuntu 26.04
+   wget https://github.com/approx-infinity/MeshX/releases/latest/download/meshx_0.1.0-ubuntu26.04_amd64.deb
+   sudo apt install ./meshx_0.1.0-ubuntu26.04_amd64.deb
+
+Or build the ``.deb`` package from source:
 
 .. code-block:: bash
 
    cmake --preset gui
    cmake --build --preset gui -j"$(nproc)"
    cpack --config build/gui/CPackConfig.cmake -B build/pkg
-   sudo dpkg -i build/pkg/meshx_0.1.0_amd64.deb
+   sudo apt install ./build/pkg/meshx_0.1.0_amd64.deb
 
 This installs:
 
-- ``meshx`` — headless CLI (`inspect`, `convert`, `run`, `verify`, `retag`)
+- ``meshx`` — headless CLI (``inspect``, ``convert``, ``run``, ``verify``, ``retag``)
 - ``meshx-gui`` — Qt6 + OpenGL 3.3 desktop application + desktop launcher
-- ``libmeshx_c.so`` — ABI-stable C library for Python (`import meshx`)
+- ``libmeshx_c.so`` — ABI-stable C library for Python (``import meshx``)
 - ``meshx`` Python package under ``/usr/lib/python3/dist-packages/meshx``
 
 2. Building from Source (CMake Presets)
@@ -41,12 +69,12 @@ Configure, build, and test using presets in ``CMakePresets.json``:
 
 .. code-block:: bash
 
-   # Headless Debug build + 12 test suites
+   # Headless Debug build + 14 test suites
    cmake --preset dev
    cmake --build --preset dev -j"$(nproc)"
    ctest --preset dev --output-on-failure
 
-   # Release build with Qt6 Desktop GUI + 13 test suites
+   # Release build with Qt6 Desktop GUI + 16 test suites
    cmake --preset gui
    cmake --build --preset gui -j"$(nproc)"
    ctest --test-dir build/gui --output-on-failure
@@ -73,22 +101,30 @@ Available CMake options:
      - ``ON``
      - Build C++, Python API, and GUI test suites
 
-3. Python Package & Optional CAD/Physics Integrations
------------------------------------------------------
+3. Python Package (``pip install``) & Optional Integrations
+------------------------------------------------------------
 
-Install the Python facade in editable mode and point ``MESHX_LIB`` (if not installed system-wide):
+Install ``meshx`` (compiles and bundles ``libmeshx_c.so`` and the ``meshx`` CLI
+via ``scikit-build-core`` against your system or Conda OpenCASCADE and HDF5
+development libraries):
 
 .. code-block:: bash
 
+   # Install from a local checkout
+   pip install .
+
+   # Or directly from GitHub
+   pip install "git+https://github.com/approx-infinity/MeshX.git"
+
+   # Editable developer install with optional CAD/NumPy extras
    pip install -e ".[all]"
-   export MESHX_LIB=/path/to/build/release/libmeshx_c.so
 
 Optional extras in ``pyproject.toml``:
 
-- ``pip install -e ".[cadquery]"`` — CadQuery ``Workplane``, ``Shape``, and ``Assembly`` import
-- ``pip install -e ".[paramak]"`` — Paramak ``Reactor``, ``tokamak_from_plasma``, and radial-build components
-- ``pip install -e ".[build123d]"`` — build123d ``Shape``, ``Part``, and ``Compound`` import
-- ``pip install -e ".[numpy]"`` — zero-copy ``Project.triangles()`` NumPy arrays
+- ``pip install ".[cadquery]"`` — CadQuery ``Workplane``, ``Shape``, and ``Assembly`` import
+- ``pip install ".[paramak]"`` — Paramak ``Reactor``, ``tokamak_from_plasma``, and radial-build components
+- ``pip install ".[build123d]"`` — build123d ``Shape``, ``Part``, and ``Compound`` import
+- ``pip install ".[numpy]"`` — zero-copy ``Project.triangles()`` NumPy arrays
 
 4. Conda Developer / OpenMC Verification Environment
 ----------------------------------------------------

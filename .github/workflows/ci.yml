@@ -4,8 +4,12 @@ name: CI
 on:
   push:
     branches: [main, gui]
+    tags: ["v*"]
   pull_request:
     branches: [main, gui]
+
+permissions:
+  contents: read
 
 jobs:
   hygiene:
@@ -30,11 +34,11 @@ jobs:
             cmake ninja-build g++ \
             libocct-foundation-dev libocct-modeling-data-dev \
             libocct-modeling-algorithms-dev libocct-data-exchange-dev \
-            libocct-ocaf-dev libhdf5-dev catch2 nlohmann-json3-dev
+            libocct-ocaf-dev libhdf5-dev libnetcdf-dev catch2 nlohmann-json3-dev
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
       - name: Build
-        run: cmake --build --preset ${{ matrix.preset }} -j
+        run: cmake --build --preset ${{ matrix.preset }} -j2
       - name: Test
         run: |
           if [ "${{ matrix.preset }}" = "tsan" ]; then
@@ -44,7 +48,11 @@ jobs:
           fi
 
   build-gui:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-${{ matrix.ubuntu }}
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
     steps:
       - uses: actions/checkout@v4
       - name: Install system and Qt6 dependencies
@@ -54,20 +62,53 @@ jobs:
             cmake ninja-build g++ \
             libocct-foundation-dev libocct-modeling-data-dev \
             libocct-modeling-algorithms-dev libocct-data-exchange-dev \
-            libocct-ocaf-dev libhdf5-dev catch2 nlohmann-json3-dev \
-            qt6-base-dev libgl1-mesa-dev libglu1-mesa-dev xvfb
+            libocct-ocaf-dev libhdf5-dev libnetcdf-dev catch2 nlohmann-json3-dev \
+            qt6-base-dev libgl1-mesa-dev libgl1-mesa-dri libglu1-mesa-dev gmsh xvfb
       - name: Configure GUI
         run: cmake --preset gui
       - name: Build GUI
-        run: cmake --build --preset gui -j
+        run: cmake --build --preset gui -j2
       - name: Test GUI (offscreen + xvfb)
         run: xvfb-run -a ctest --test-dir build/gui --output-on-failure
       - name: Package .deb
-        run: cpack --config build/gui/CPackConfig.cmake -B build/pkg
+        run: |
+          cpack --config build/gui/CPackConfig.cmake -B build/pkg
+          for f in build/pkg/meshx_*_amd64.deb; do
+            mv "$f" "${f%_amd64.deb}-ubuntu${{ matrix.ubuntu }}_amd64.deb"
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: meshx-deb
+          name: meshx-deb-${{ matrix.ubuntu }}
           path: build/pkg/*.deb
+
+  release:
+    needs: build-gui
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/gui' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: meshx-deb-*
+          path: dist
+          merge-multiple: true
+      - name: Publish .deb packages to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v0.1.0"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${{ github.ref_name }}"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.deb --clobber
+          else
+            gh release create "$TAG" dist/*.deb \
+              --title "MeshX $TAG" \
+              --notes "Prebuilt Ubuntu 24.04 and 26.04 amd64 .deb packages (CLI, Qt6 GUI, C ABI, Python package)." \
+              --latest
+          fi
 
   conda-dagmc:
     runs-on: ubuntu-24.04

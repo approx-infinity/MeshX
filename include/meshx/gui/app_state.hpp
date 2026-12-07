@@ -8,6 +8,11 @@
 
 namespace meshx::gui {
 
+enum class WorkbenchMode {
+  Dagmc = 0,
+  Fem = 1,
+};
+
 // Single source of truth for selection, hover, and visibility (GUI-2.1 / I6, A8).
 struct SelectionState {
   std::set<std::uint32_t> volumes;
@@ -52,12 +57,22 @@ class AppState : public QObject {
     emit visibility_changed(sel_.hidden);
   }
 
+  WorkbenchMode workbench() const { return workbench_; }
+
+  void set_workbench(WorkbenchMode mode) {
+    if (workbench_ == mode) return;
+    workbench_ = mode;
+    emit workbench_changed(workbench_);
+  }
+
  signals:
   void selection_changed(const SelectionState& state);
   void visibility_changed(const std::set<std::uint32_t>& hidden_volumes);
+  void workbench_changed(WorkbenchMode mode);
 
  private:
   SelectionState sel_;
+  WorkbenchMode workbench_ = WorkbenchMode::Dagmc;
 };
 
 }  // namespace meshx::gui

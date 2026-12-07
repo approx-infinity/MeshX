@@ -24,7 +24,7 @@ namespace {
 bool is_supported_cad_extension(const QString& path) {
   static const QStringList kExts = {
       "step", "stp", "iges", "igs", "brep", "py",
-      "h5m",  "msh", "vtk",  "stl", "obj",  "off", "ply"};
+      "h5m",  "exo", "e", "msh", "vtk",  "stl", "obj",  "off", "ply"};
   return kExts.contains(QFileInfo(path).suffix().toLower());
 }
 }  // namespace
@@ -50,11 +50,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
               const std::uint32_t sid = *sel.surfaces.begin();
               viewport_->set_selected_surface(sid);
               update_surface_properties(sid);
+              if (fem_explorer_) fem_explorer_->sync_selection({}, sid);
             } else {
               viewport_->set_selected_volumes(sel.volumes);
               sync_selection_to_tree(sel.volumes);
               update_properties_panel(sel.volumes);
+              if (fem_explorer_) fem_explorer_->sync_selection(sel.volumes, 0);
             }
+            sync_fem_selection();
             update_status_badges();
           });
   connect(&app_state_, &AppState::visibility_changed, this,
@@ -95,6 +98,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
   QSettings settings("meshx", "meshx-gui");
   apply_theme(settings.value("theme", "light").toString() == "dark" ? ThemeMode::Dark : ThemeMode::Light);
+  const WorkbenchMode saved_wb = (settings.value("workbench", "dagmc").toString() == "fem")
+                                     ? WorkbenchMode::Fem : WorkbenchMode::Dagmc;
+  app_state_.set_workbench(saved_wb);
+  sync_workbench_ui(saved_wb);
   if (settings.contains("geometry")) restoreGeometry(settings.value("geometry").toByteArray());
   if (settings.contains("windowState_v8")) restoreState(settings.value("windowState_v8").toByteArray());
   else reset_workspace_layout();
@@ -122,6 +129,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   }
   QSettings settings("meshx", "meshx-gui");
   settings.setValue("theme", theme_ == ThemeMode::Dark ? "dark" : "light");
+  settings.setValue("workbench", app_state_.workbench() == WorkbenchMode::Fem ? "fem" : "dagmc");
   settings.setValue("geometry", saveGeometry());
   settings.setValue("windowState_v8", saveState());
   QMainWindow::closeEvent(event);
@@ -132,23 +140,28 @@ void MainWindow::refresh_snapshot() {
   snapshot_.surfaces = project_.surfaces();
   snapshot_.vol_mesh_sizes = project_.volume_mesh_sizes();
   snapshot_.surf_mesh_sizes = project_.surface_mesh_sizes();
+  snapshot_.curve_mesh_sizes = project_.curve_mesh_sizes();
+  snapshot_.sidesets = project_.sidesets();
+  snapshot_.nodesets = project_.nodesets();
   snapshot_.has_geometry = project_.has_geometry();
   snapshot_.has_facets = project_.has_facets();
   snapshot_.triangle_count =
       snapshot_.has_facets ? project_.mesh_buffer().triangles.size() : 0;
   snapshot_.tet_count = snapshot_.has_facets ? project_.tetrahedra_count() : 0;
+  snapshot_.source_unit_name = std::string(unit_name(project_.source_unit()));
+  snapshot_.unit_scale = project_.unit_scale();
   ++snapshot_.revision;
   if (props_panel_) props_panel_->set_project_summary(snapshot_);
+  sync_fem_snapshot();
+  sync_import_unit_ui();
   rebuild_override_chips();
   refresh_pipeline_cards();
   update_status_badges();
 }
 
 void MainWindow::refresh_viewport(bool fit_camera) {
-  if (snapshot_.has_facets) {
-    viewport_->set_scene(project_.mesh_buffer(), snapshot_.volumes,
-                         snapshot_.surfaces, fit_camera);
-  }
+  if (snapshot_.has_facets) viewport_->set_scene(project_.mesh_buffer(), snapshot_.volumes, snapshot_.surfaces, fit_camera);
+  else viewport_->set_scene(api::MeshBuffer{}, {}, {}, false);
 }
 
 void MainWindow::refresh_viewport_colors() {
@@ -214,26 +227,30 @@ void MainWindow::run_next_queued_command() {
   }
 }
 
-void MainWindow::open_cad_file(const QString& path) {
+void MainWindow::open_cad_file(const QString& path, const QString& source_unit) {
   if (!is_supported_cad_extension(path)) {
     command_dock_->log_error("Unsupported file extension: " + path);
     return;
   }
+  const QString eff_unit = !source_unit.isEmpty()
+                               ? source_unit
+                               : QString::fromStdString(settings_.source_unit);
   if (QFileInfo(path).suffix().toLower() == "py") {
-    open_python_cad_file(path);
+    open_python_cad_file(path, QString(), eff_unit);
     return;
   }
   last_import_path_ = path;
   add_recent_file(path);
-  const QString cmd = "import " + quote_command_arg(path);
+  QString cmd = "import " + quote_command_arg(path);
+  if (!eff_unit.isEmpty()) cmd += " " + quote_command_arg(eff_unit);
   on_step_started(pipeline_state_, StepId::Import);
   refresh_pipeline_cards();
   auto timer = std::make_shared<QElapsedTimer>();
   timer->start();
   run_async_task(
       "Importing " + path + "...",
-      [this, p = path.toStdString()](ProgressSink, CancelToken) -> Status {
-        return project_.import_cad(p);
+      [this, p = path.toStdString(), u = eff_unit.toStdString()](ProgressSink, CancelToken) -> Status {
+        return project_.import_cad(p, u);
       },
       [this, path, cmd, timer](bool ok, const QString& err) {
         const double secs = static_cast<double>(timer->elapsed()) / 1000.0;
@@ -288,10 +305,10 @@ void MainWindow::dropEvent(QDropEvent* event) {
 void MainWindow::on_import() {
   const QStringList paths = open_files_dialog(
       this, "Import CAD, Python Script, Mesh, or DAGMC File(s)",
-      "All Supported (*.step *.stp *.iges *.igs *.brep *.py *.h5m *.msh *.vtk *.stl *.obj *.off *.ply);;"
+      "All Supported (*.step *.stp *.iges *.igs *.brep *.py *.h5m *.exo *.e *.msh *.vtk *.stl *.obj *.off *.ply);;"
       "CAD B-Rep (*.step *.stp *.iges *.igs *.brep);;"
       "Python CAD — CadQuery / Paramak (*.py);;"
-      "Mesh & DAGMC (*.h5m *.msh *.vtk *.stl *.obj *.off *.ply);;All Files (*)");
+      "Mesh, DAGMC & Exodus (*.h5m *.exo *.e *.msh *.vtk *.stl *.obj *.off *.ply);;All Files (*)");
   QStringList cmds;
   for (const QString& p : paths) cmds.append("import " + quote_command_arg(p));
   if (!cmds.isEmpty()) enqueue_commands(cmds);

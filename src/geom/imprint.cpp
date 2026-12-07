@@ -250,6 +250,44 @@ Result<ImprintReport> imprint_and_merge(Model& model,
     }
   }
 
+  // 1b. Split-contact mode (Step F1.4): keep paired touching faces independent instead of merging.
+  if (opts.interfaces == InterfaceMode::SplitContact) {
+    report.volumes_out = model.volumes().size();
+    report.fuzzy_used = base_fuzzy;
+    const double contact_tol = std::max(base_fuzzy, model.tolerances().merge * 10.0);
+    const auto& surfs = model.surfaces();
+    std::vector<BBox> boxes;
+    boxes.reserve(surfs.size());
+    for (const auto& s : surfs) {
+      BBox b = s.bbox;
+      b.pad(contact_tol);
+      boxes.push_back(b);
+    }
+    Bvh bvh;
+    bvh.build(boxes);
+    for (const auto& [ia, ib] : bvh.overlapping_pairs(boxes)) {
+      const SurfaceInfo& sa = surfs[ia];
+      const SurfaceInfo& sb = surfs[ib];
+      const VolumeId va = sa.fwd_vol.valid() ? sa.fwd_vol : sa.rev_vol;
+      const VolumeId vb = sb.fwd_vol.valid() ? sb.fwd_vol : sb.rev_vol;
+      if (!va.valid() || !vb.valid() || va == vb) continue;
+      BRepExtrema_DistShapeShape dist(model.face_shape(sa.id), model.face_shape(sb.id));
+      if (!dist.IsDone() || dist.Value() > contact_tol) continue;
+      // Require genuine 2D face-face overlap area (reject 0D vertex / 1D edge touches).
+      BRepAlgoAPI_Common face_common(model.face_shape(sa.id), model.face_shape(sb.id));
+      face_common.Build();
+      if (!face_common.IsDone() || face_common.Shape().IsNull()) continue;
+      GProp_GProps sprops;
+      BRepGProp::SurfaceProperties(face_common.Shape(), sprops);
+      if (std::abs(sprops.Mass()) > 1e-10) {
+        report.contact_pairs.push_back(ContactPair{sa.id, sb.id, va, vb});
+      }
+    }
+    report.near_miss_gaps = detect_near_miss_gaps(model, opts.gap_tol);
+    report_progress(opts.progress, 1.0, "Split-contact check complete");
+    return Result<ImprintReport>::ok(std::move(report));
+  }
+
   // 2. General fuse with fuzzy retry ladder
   report_progress(opts.progress, 0.5, "Running OCCT general fuse");
   TopTools_ListOfShape args;

@@ -6,6 +6,8 @@
 #include <QStyle>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace meshx::gui {
 
 namespace {
@@ -35,21 +37,25 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
   stack_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   root->addWidget(stack_, 1);
 
-  // Page 0: Project Summary (No Selection)
+  // Page 0: Project / FEM Summary (No Selection)
   auto* p0 = new QWidget(stack_);
   auto* f0 = new QFormLayout(p0);
   f0->setSpacing(4);
+  sum_units_lbl_ = new QLabel("cm (DAGMC)", p0);
   sum_vols_lbl_ = new QLabel("0", p0);
   sum_surfs_lbl_ = new QLabel("0", p0);
   sum_tris_lbl_ = new QLabel("0", p0);
   sum_unassigned_lbl_ = new QLabel("0", p0);
   sum_overrides_lbl_ = new QLabel("0", p0);
-  f0->addRow("Units:", new QLabel("cm (DAGMC)", p0));
+  sum_row3_key_ = new QLabel("Triangles:", p0);
+  sum_row4_key_ = new QLabel("Unassigned Mats:", p0);
+  sum_row5_key_ = new QLabel("Mesh Overrides:", p0);
+  f0->addRow("Units:", sum_units_lbl_);
   f0->addRow("Volumes:", sum_vols_lbl_);
   f0->addRow("Surfaces:", sum_surfs_lbl_);
-  f0->addRow("Triangles:", sum_tris_lbl_);
-  f0->addRow("Unassigned Mats:", sum_unassigned_lbl_);
-  f0->addRow("Mesh Overrides:", sum_overrides_lbl_);
+  f0->addRow(sum_row3_key_, sum_tris_lbl_);
+  f0->addRow(sum_row4_key_, sum_unassigned_lbl_);
+  f0->addRow(sum_row5_key_, sum_overrides_lbl_);
   stack_->addWidget(p0);
 
   // Page 1: Single Volume
@@ -76,7 +82,8 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
   });
   connect(v1_apply, &QPushButton::clicked, this, [this] {
     const QString m = v1_mat_combo_->currentText().trimmed();
-    if (!current_ids_.empty() && !m.isEmpty() && m.toUtf8().size() <= 27) {
+    const bool len_ok = (mode_ == WorkbenchMode::Fem) || (m.toUtf8().size() <= 27);
+    if (!current_ids_.empty() && !m.isEmpty() && len_ok) {
       emit material_assign_requested(current_ids_, m);
     }
   });
@@ -86,8 +93,9 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
   v1_surfs_lbl_ = new QLabel("—", p1);
 
   auto* mesh1_row = new QHBoxLayout();
+  mesh1_row->setSpacing(3);
   auto init_sb = [](QDoubleSpinBox* sb, const char* prefix) {
-    sb->setDecimals(4);
+    sb->setDecimals(3);
     sb->setRange(0.0, 1e5);
     sb->setPrefix(prefix);
     sb->setButtonSymbols(QAbstractSpinBox::NoButtons);
@@ -99,6 +107,7 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
   v1_max_sb_ = new QDoubleSpinBox(p1);
   init_sb(v1_max_sb_, "max:");
   auto* v1_mesh_btn = new QPushButton("Set", p1);
+  v1_mesh_btn->setMinimumWidth(36);
   mesh1_row->addWidget(v1_min_sb_, 1);
   mesh1_row->addWidget(v1_max_sb_, 1);
   mesh1_row->addWidget(v1_mesh_btn);
@@ -108,14 +117,16 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     }
   });
 
+  v1_dagmc_tag_key_ = new QLabel("DAGMC Tag:", p1);
+  v1_mesh_key_ = new QLabel("Facet Override:", p1);
   f1->addRow("Volume ID:", v1_id_lbl_);
   f1->addRow("Name:", v1_name_edit_);
   f1->addRow("Material:", mat1_row);
-  f1->addRow("DAGMC Tag:", v1_mat_valid_);
+  f1->addRow(v1_dagmc_tag_key_, v1_mat_valid_);
   f1->addRow("Volume (cm³):", v1_vol_lbl_);
   f1->addRow("Size (XYZ):", v1_bbox_lbl_);
   f1->addRow("Surfaces:", v1_surfs_lbl_);
-  f1->addRow("Facet Override:", mesh1_row);
+  f1->addRow(v1_mesh_key_, mesh1_row);
   stack_->addWidget(p1);
 
   // Page 2: Multi-Volume
@@ -133,7 +144,8 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
   matm_row->addWidget(vm_apply);
   connect(vm_apply, &QPushButton::clicked, this, [this] {
     const QString m = vm_mat_combo_->currentText().trimmed();
-    if (!current_ids_.empty() && !m.isEmpty() && m.toUtf8().size() <= 27) {
+    const bool len_ok = (mode_ == WorkbenchMode::Fem) || (m.toUtf8().size() <= 27);
+    if (!current_ids_.empty() && !m.isEmpty() && len_ok) {
       emit material_assign_requested(current_ids_, m);
     }
   });
@@ -151,11 +163,12 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
       emit local_mesh_size_requested(current_ids_, vm_min_sb_->value(), vm_max_sb_->value());
     }
   });
+  vm_mesh_key_ = new QLabel("Facet Override:", p2);
   f2->addRow("Selected:", vm_count_lbl_);
   f2->addRow("Bulk Material:", matm_row);
   f2->addRow("Total Volume:", vm_vol_lbl_);
   f2->addRow("Adj Surfaces:", vm_surfs_lbl_);
-  f2->addRow("Facet Override:", meshm_row);
+  f2->addRow(vm_mesh_key_, meshm_row);
   stack_->addWidget(p2);
 
   // Page 3: Surface
@@ -171,6 +184,12 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
       emit surface_bc_assign_requested(current_surface_id_, t == "none" ? "" : t);
     }
   });
+  sf_fem_bc_lbl_ = new QLabel("none", p3);
+  sf_fem_bc_lbl_->setVisible(false);
+  auto* bc_row = new QHBoxLayout();
+  bc_row->setContentsMargins(0, 0, 0, 0);
+  bc_row->addWidget(sf_bc_combo_);
+  bc_row->addWidget(sf_fem_bc_lbl_);
   auto* link_row = new QHBoxLayout();
   sf_fwd_btn_ = new QPushButton("Fwd: —", p3);
   sf_rev_btn_ = new QPushButton("Rev: —", p3);
@@ -183,11 +202,13 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     if (current_rev_vol_ != 0) emit jump_to_volume_requested(current_rev_vol_);
   });
   auto* meshs_row = new QHBoxLayout();
+  meshs_row->setSpacing(3);
   sf_min_sb_ = new QDoubleSpinBox(p3);
   init_sb(sf_min_sb_, "min:");
   sf_max_sb_ = new QDoubleSpinBox(p3);
   init_sb(sf_max_sb_, "max:");
   auto* sf_mesh_btn = new QPushButton("Set", p3);
+  sf_mesh_btn->setMinimumWidth(36);
   meshs_row->addWidget(sf_min_sb_, 1);
   meshs_row->addWidget(sf_max_sb_, 1);
   meshs_row->addWidget(sf_mesh_btn);
@@ -197,11 +218,13 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
                                        sf_max_sb_->value());
     }
   });
+  sf_bc_key_ = new QLabel("Boundary Cond:", p3);
+  sf_mesh_key_ = new QLabel("Facet Override:", p3);
   f3->addRow("Surface ID:", sf_id_lbl_);
-  f3->addRow("Boundary Cond:", sf_bc_combo_);
+  f3->addRow(sf_bc_key_, bc_row);
   f3->addRow("Area (cm²):", sf_area_lbl_);
   f3->addRow("Parent Vols:", link_row);
-  f3->addRow("Facet Override:", meshs_row);
+  f3->addRow(sf_mesh_key_, meshs_row);
   stack_->addWidget(p3);
 
   set_known_materials({"steel", "water", "uo2", "zircaloy", "graphite",
@@ -220,9 +243,67 @@ void PropertiesPanel::set_known_materials(const QStringList& materials) {
   }
 }
 
+void PropertiesPanel::set_workbench(WorkbenchMode mode) {
+  mode_ = mode;
+  const bool is_fem = (mode_ == WorkbenchMode::Fem);
+  sum_units_lbl_->setText(is_fem ? "cm (FEM)" : "cm (DAGMC)");
+  sum_row3_key_->setText(is_fem ? "Tetrahedra:" : "Triangles:");
+  sum_row4_key_->setText(is_fem ? "Blocks / Sidesets:" : "Unassigned Mats:");
+  sum_row5_key_->setText(is_fem ? "Sizing / Nodesets:" : "Mesh Overrides:");
+  v1_dagmc_tag_key_->setVisible(!is_fem);
+  v1_mat_valid_->setVisible(!is_fem);
+  v1_mesh_key_->setText(is_fem ? "Mesh Sizing:" : "Facet Override:");
+  vm_mesh_key_->setText(is_fem ? "Mesh Sizing:" : "Facet Override:");
+  sf_bc_key_->setText(is_fem ? "Assigned Set:" : "Boundary Cond:");
+  sf_mesh_key_->setText(is_fem ? "Mesh Sizing:" : "Facet Override:");
+  if (sf_bc_combo_) sf_bc_combo_->setVisible(!is_fem);
+  if (sf_fem_bc_lbl_) sf_fem_bc_lbl_->setVisible(is_fem);
+  if (stack_->currentIndex() == 0) {
+    title_lbl_->setText(is_fem ? "Inspector — FEM Summary" : "Inspector — Project Summary");
+  }
+  set_project_summary(last_snap_);
+}
+
 void PropertiesPanel::set_project_summary(const ProjectSnapshot& snap) {
+  last_snap_ = snap;
+  if (sum_units_lbl_) {
+    const bool is_fem = (mode_ == WorkbenchMode::Fem);
+    if ((snap.has_geometry || snap.has_facets) && std::abs(snap.unit_scale - 1.0) > 1e-9) {
+      sum_units_lbl_->setText(
+          QString("cm (from %1, ×%2)")
+              .arg(QString::fromStdString(snap.source_unit_name))
+              .arg(snap.unit_scale, 0, 'g', 4));
+    } else {
+      sum_units_lbl_->setText(is_fem ? "cm (FEM)" : "cm (DAGMC)");
+    }
+  }
+  if (current_surface_id_ != 0 && stack_ && stack_->currentIndex() == 3) {
+    for (const auto& s : snap.surfaces) {
+      if (s.id == current_surface_id_) {
+        set_surface_selection(s, snap.surf_mesh_sizes);
+        break;
+      }
+    }
+  }
   sum_vols_lbl_->setText(QString::number(snap.volumes.size()));
   sum_surfs_lbl_->setText(QString::number(snap.surfaces.size()));
+  if (mode_ == WorkbenchMode::Fem) {
+    if (snap.tet_count > 0 || snap.triangle_count == 0) {
+      sum_tris_lbl_->setText(QString::number(snap.tet_count));
+    } else {
+      sum_tris_lbl_->setText(QString("0 (%1 tris)").arg(snap.triangle_count));
+    }
+    const std::size_t blk_cnt =
+        !snap.fem_blocks.empty() ? snap.fem_blocks.size() : snap.volumes.size();
+    sum_unassigned_lbl_->setText(
+        QString("%1 / %2").arg(blk_cnt).arg(snap.sidesets.size()));
+    const std::size_t sizing_cnt = snap.vol_mesh_sizes.size() +
+                                   snap.surf_mesh_sizes.size() +
+                                   snap.curve_mesh_sizes.size();
+    sum_overrides_lbl_->setText(
+        QString("%1 / %2").arg(sizing_cnt).arg(snap.nodesets.size()));
+    return;
+  }
   sum_tris_lbl_->setText(QString::number(snap.triangle_count));
   std::size_t un = 0;
   for (const auto& v : snap.volumes) {
@@ -246,6 +327,26 @@ void PropertiesPanel::set_surface_selection(
   sf_bc_combo_->blockSignals(true);
   sf_bc_combo_->setCurrentText(surf.bc.empty() ? "none" : QString::fromStdString(surf.bc));
   sf_bc_combo_->blockSignals(false);
+  QStringList fem_sets;
+  for (const auto& ss : last_snap_.sidesets) {
+    if (std::find(ss.surface_ids.begin(), ss.surface_ids.end(), surf.id) !=
+        ss.surface_ids.end()) {
+      const QString sname = ss.name.empty() ? QString("SideSet %1").arg(ss.id)
+                                            : QString::fromStdString(ss.name);
+      fem_sets.append("Side Set: " + sname);
+    }
+  }
+  for (const auto& ns : last_snap_.nodesets) {
+    if (std::find(ns.surface_ids.begin(), ns.surface_ids.end(), surf.id) !=
+        ns.surface_ids.end()) {
+      const QString nname = ns.name.empty() ? QString("NodeSet %1").arg(ns.id)
+                                            : QString::fromStdString(ns.name);
+      fem_sets.append("Node Set: " + nname);
+    }
+  }
+  if (sf_fem_bc_lbl_) {
+    sf_fem_bc_lbl_->setText(fem_sets.isEmpty() ? "none" : fem_sets.join(" / "));
+  }
   sf_fwd_btn_->setText(surf.fwd_vol ? QString("Fwd Vol #%1").arg(surf.fwd_vol) : "Fwd: none");
   sf_fwd_btn_->setEnabled(surf.fwd_vol != 0);
   sf_rev_btn_->setText(surf.rev_vol ? QString("Rev Vol #%1").arg(surf.rev_vol) : "Rev: none");
@@ -269,7 +370,8 @@ void PropertiesPanel::set_selection(
   for (const auto& v : selected_volumes) current_ids_.push_back(v.id);
 
   if (selected_volumes.empty()) {
-    title_lbl_->setText("Inspector — Project Summary");
+    title_lbl_->setText(mode_ == WorkbenchMode::Fem ? "Inspector — FEM Summary"
+                                                    : "Inspector — Project Summary");
     stack_->setCurrentIndex(0);
     return;
   }

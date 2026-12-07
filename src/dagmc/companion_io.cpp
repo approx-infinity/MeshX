@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "meshx/dagmc/companion_io.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -45,22 +48,33 @@ Status write_vtk(const DagmcModel& model, std::string_view filepath) {
   const std::size_t cell_ints = (total_tris * 4) + (total_tets * 5);
   out << (has_tets ? "CELLS " : "POLYGONS ") << total_cells << " " << cell_ints << "\n";
 
-  std::vector<int> cell_surf, cell_vol, cell_mat, cell_types;
+  std::vector<int> cell_surf, cell_vol, cell_mat, cell_block, cell_types;
+  std::vector<double> cell_sj, cell_ar;
   cell_surf.reserve(total_cells);
   cell_vol.reserve(total_cells);
   cell_mat.reserve(total_cells);
+  cell_block.reserve(total_cells);
+  cell_sj.reserve(total_cells);
+  cell_ar.reserve(total_cells);
   if (has_tets) cell_types.reserve(total_cells);
 
   for (const auto& s : mesh.surfaces) {
-    const int vid = (s.fwd_vol >= 0)
-                        ? static_cast<int>(mesh.volumes[s.fwd_vol].global_id)
+    const bool valid_vol = (s.fwd_vol >= 0 && static_cast<std::size_t>(s.fwd_vol) < mesh.volumes.size());
+    const int vid = valid_vol ? static_cast<int>(mesh.volumes[static_cast<std::size_t>(s.fwd_vol)].global_id) : 0;
+    const int mid = valid_vol ? mat_to_id[mesh.volumes[static_cast<std::size_t>(s.fwd_vol)].material] : 0;
+    const int bid = valid_vol
+                        ? static_cast<int>(mesh.volumes[static_cast<std::size_t>(s.fwd_vol)].block_id != 0
+                                               ? mesh.volumes[static_cast<std::size_t>(s.fwd_vol)].block_id
+                                               : mesh.volumes[static_cast<std::size_t>(s.fwd_vol)].global_id)
                         : 0;
-    const int mid = (s.fwd_vol >= 0) ? mat_to_id[mesh.volumes[s.fwd_vol].material] : 0;
     for (const auto& t : s.tris) {
       out << "3 " << t[0] << " " << t[1] << " " << t[2] << "\n";
       cell_surf.push_back(static_cast<int>(s.global_id));
       cell_vol.push_back(vid);
       cell_mat.push_back(mid);
+      cell_block.push_back(bid);
+      cell_sj.push_back(1.0);
+      cell_ar.push_back(1.0);
       if (has_tets) cell_types.push_back(5);  // VTK_TRIANGLE
     }
   }
@@ -68,11 +82,24 @@ Status write_vtk(const DagmcModel& model, std::string_view filepath) {
     for (const auto& v : mesh.volumes) {
       const int vid = static_cast<int>(v.global_id);
       const int mid = mat_to_id[v.material];
+      const int bid = static_cast<int>(v.block_id != 0 ? v.block_id : v.global_id);
       for (const auto& tet : v.tets) {
         out << "4 " << tet[0] << " " << tet[1] << " " << tet[2] << " " << tet[3] << "\n";
         cell_surf.push_back(0);
         cell_vol.push_back(vid);
         cell_mat.push_back(mid);
+        cell_block.push_back(bid);
+        if (tet[0] < mesh.nodes.size() && tet[1] < mesh.nodes.size() &&
+            tet[2] < mesh.nodes.size() && tet[3] < mesh.nodes.size()) {
+          cell_sj.push_back(tet4_scaled_jacobian(mesh.nodes[tet[0]], mesh.nodes[tet[1]],
+                                                 mesh.nodes[tet[2]], mesh.nodes[tet[3]]));
+          const double ar = tet4_aspect_ratio(mesh.nodes[tet[0]], mesh.nodes[tet[1]],
+                                              mesh.nodes[tet[2]], mesh.nodes[tet[3]]);
+          cell_ar.push_back(std::isfinite(ar) ? ar : 1e12);
+        } else {
+          cell_sj.push_back(-1.0);
+          cell_ar.push_back(1e12);
+        }
         cell_types.push_back(10);  // VTK_TETRA
       }
     }
@@ -87,13 +114,18 @@ Status write_vtk(const DagmcModel& model, std::string_view filepath) {
   for (int v : cell_vol) out << v << "\n";
   out << "SCALARS material_id int 1\nLOOKUP_TABLE default\n";
   for (int v : cell_mat) out << v << "\n";
+  out << "SCALARS block_id int 1\nLOOKUP_TABLE default\n";
+  for (int v : cell_block) out << v << "\n";
+  out << "SCALARS scaled_jacobian double 1\nLOOKUP_TABLE default\n";
+  for (double v : cell_sj) out << v << "\n";
+  out << "SCALARS aspect_ratio double 1\nLOOKUP_TABLE default\n";
+  for (double v : cell_ar) out << v << "\n";
   return Status::ok();
 }
 
-Status write_gmsh_msh(const DagmcModel& model, std::string_view filepath) {
-  const FacetModel& mesh = model.mesh;
-  if (mesh.nodes.empty() || mesh.surfaces.empty()) {
-    return Status::err(ErrorCode::InvalidArgument, "DagmcModel has no mesh to export");
+Status write_gmsh_msh(const FacetModel& mesh, std::string_view filepath) {
+  if (mesh.nodes.empty() || (mesh.surfaces.empty() && mesh.volumes.empty())) {
+    return Status::err(ErrorCode::InvalidArgument, "FacetModel has no mesh to export");
   }
   std::ofstream out{std::string(filepath)};
   if (!out) {
@@ -102,24 +134,54 @@ Status write_gmsh_msh(const DagmcModel& model, std::string_view filepath) {
   out << std::setprecision(12);
   out << "$MeshFormat\n4.1 0 8\n$EndMeshFormat\n";
 
-  // $PhysicalNames: boundary BCs (dim=2) + volume names/materials (dim=3)
+  // Map surfaces to sideset physical labels when FEM sidesets exist.
+  std::unordered_map<std::uint32_t, std::string> surf_sideset_name;
+  for (const auto& ss : mesh.sidesets) {
+    const std::string sname = !ss.name.empty() ? ss.name : (!ss.bc_type.empty() ? ss.bc_type : ("sideset_" + std::to_string(ss.id)));
+    for (std::uint32_t sid : ss.surface_ids) {
+      if (!surf_sideset_name.count(sid)) surf_sideset_name[sid] = "sideset:" + sname;
+    }
+  }
+
+  std::vector<std::pair<int, std::string>> phys_nodesets;
+  std::vector<std::size_t> valid_ns;
+  for (std::size_t ni = 0; ni < mesh.nodesets.size(); ++ni) {
+    if (mesh.nodesets[ni].node_indices.empty()) continue;
+    const int ptag = static_cast<int>(phys_nodesets.size() + 1);
+    const std::string nm = !mesh.nodesets[ni].name.empty()
+                               ? mesh.nodesets[ni].name
+                               : ("nodeset_" + std::to_string(mesh.nodesets[ni].id));
+    phys_nodesets.emplace_back(ptag, "nodeset:" + nm);
+    valid_ns.push_back(ni);
+  }
+
   std::vector<std::pair<int, std::string>> phys_surfs;
   std::unordered_map<std::size_t, int> surf_phys_tag;
   for (std::size_t si = 0; si < mesh.surfaces.size(); ++si) {
-    if (!mesh.surfaces[si].bc.empty()) {
+    std::string nm;
+    auto ssit = surf_sideset_name.find(mesh.surfaces[si].global_id);
+    if (ssit != surf_sideset_name.end()) nm = ssit->second;
+    else if (!mesh.surfaces[si].bc.empty()) nm = "boundary:" + mesh.surfaces[si].bc;
+    if (!nm.empty()) {
       const int ptag = static_cast<int>(si + 1);
       surf_phys_tag[si] = ptag;
-      phys_surfs.emplace_back(ptag, "boundary:" + mesh.surfaces[si].bc);
+      phys_surfs.emplace_back(ptag, std::move(nm));
     }
   }
-  const std::size_t total_phys = phys_surfs.size() + mesh.volumes.size();
+
+  const std::size_t total_phys = phys_nodesets.size() + phys_surfs.size() + mesh.volumes.size();
   out << "$PhysicalNames\n" << total_phys << "\n";
+  for (const auto& [tag, nm] : phys_nodesets) out << "0 " << tag << " \"" << nm << "\"\n";
   for (const auto& [tag, nm] : phys_surfs) out << "2 " << tag << " \"" << nm << "\"\n";
   for (std::size_t vi = 0; vi < mesh.volumes.size(); ++vi) {
     const auto& v = mesh.volumes[vi];
-    const std::string label = !v.material.empty()
-                                  ? v.material
-                                  : (v.name.empty() ? ("vol_" + std::to_string(v.global_id)) : v.name);
+    const std::string base = !v.material.empty()
+                                 ? v.material
+                                 : (v.name.empty() ? ("vol_" + std::to_string(v.global_id)) : v.name);
+    const std::string label = (v.block_id != 0)
+                                  ? ("block:" + std::to_string(v.block_id) + ":" +
+                                     (v.name.empty() ? base : v.name))
+                                  : base;
     out << "3 " << (vi + 1) << " \"" << label << "\"\n";
   }
   out << "$EndPhysicalNames\n";
@@ -129,7 +191,14 @@ Status write_gmsh_msh(const DagmcModel& model, std::string_view filepath) {
     for (const auto& t : s.tris) { b.expand(mesh.nodes[t[0]]); b.expand(mesh.nodes[t[1]]); b.expand(mesh.nodes[t[2]]); }
     return b;
   };
-  out << "$Entities\n0 0 " << mesh.surfaces.size() << " " << mesh.volumes.size() << "\n";
+  out << "$Entities\n" << valid_ns.size() << " 0 " << mesh.surfaces.size() << " " << mesh.volumes.size() << "\n";
+  for (std::size_t k = 0; k < valid_ns.size(); ++k) {
+    const std::uint32_t n0 = std::min<std::uint32_t>(
+        mesh.nodesets[valid_ns[k]].node_indices.front(),
+        static_cast<std::uint32_t>(mesh.nodes.size() - 1));
+    const Vec3 p = mesh.nodes[n0];
+    out << (k + 1) << " " << p.x << " " << p.y << " " << p.z << " 1 " << phys_nodesets[k].first << "\n";
+  }
   std::vector<BBox> sbboxes(mesh.surfaces.size());
   for (std::size_t si = 0; si < mesh.surfaces.size(); ++si) {
     sbboxes[si] = compute_surf_bbox(mesh.surfaces[si]);
@@ -160,28 +229,63 @@ Status write_gmsh_msh(const DagmcModel& model, std::string_view filepath) {
   for (const Vec3& p : mesh.nodes) out << p.x << " " << p.y << " " << p.z << "\n";
   out << "$EndNodes\n";
 
+  const bool order2 = (mesh.elem_order == 2);
   std::size_t nblocks = 0, nelems = 0;
-  for (const auto& s : mesh.surfaces) { if (!s.tris.empty()) { ++nblocks; nelems += s.tris.size(); } }
-  for (const auto& v : mesh.volumes) { if (!v.tets.empty()) { ++nblocks; nelems += v.tets.size(); } }
+  for (std::size_t ni : valid_ns) {
+    if (!mesh.nodesets[ni].node_indices.empty()) { ++nblocks; nelems += mesh.nodesets[ni].node_indices.size(); }
+  }
+  for (const auto& s : mesh.surfaces) {
+    const std::size_t cnt = (order2 && !s.tri6.empty()) ? s.tri6.size() : s.tris.size();
+    if (cnt > 0) { ++nblocks; nelems += cnt; }
+  }
+  for (const auto& v : mesh.volumes) {
+    const std::size_t cnt = (order2 && !v.tet10.empty()) ? v.tet10.size() : v.tets.size();
+    if (cnt > 0) { ++nblocks; nelems += cnt; }
+  }
   out << "$Elements\n" << nblocks << " " << nelems << " 1 " << std::max<std::size_t>(1, nelems) << "\n";
   std::size_t eid = 1;
+  for (std::size_t k = 0; k < valid_ns.size(); ++k) {
+    const auto& ns = mesh.nodesets[valid_ns[k]];
+    out << "0 " << (k + 1) << " 15 " << ns.node_indices.size() << "\n";
+    for (std::uint32_t nidx : ns.node_indices) out << eid++ << " " << (nidx + 1) << "\n";
+  }
   for (std::size_t si = 0; si < mesh.surfaces.size(); ++si) {
     const auto& s = mesh.surfaces[si];
-    if (s.tris.empty()) continue;
-    out << "2 " << (si + 1) << " 2 " << s.tris.size() << "\n";
-    for (const auto& t : s.tris) out << eid++ << " " << (t[0] + 1) << " " << (t[1] + 1) << " " << (t[2] + 1) << "\n";
+    if (order2 && !s.tri6.empty()) {
+      out << "2 " << (si + 1) << " 9 " << s.tri6.size() << "\n";
+      for (const auto& t : s.tri6) {
+        out << eid++;
+        for (std::uint32_t n : t) out << " " << (n + 1);
+        out << "\n";
+      }
+    } else if (!s.tris.empty()) {
+      out << "2 " << (si + 1) << " 2 " << s.tris.size() << "\n";
+      for (const auto& t : s.tris) out << eid++ << " " << (t[0] + 1) << " " << (t[1] + 1) << " " << (t[2] + 1) << "\n";
+    }
   }
   for (std::size_t vi = 0; vi < mesh.volumes.size(); ++vi) {
     const auto& v = mesh.volumes[vi];
-    if (v.tets.empty()) continue;
-    out << "3 " << (vi + 1) << " 4 " << v.tets.size() << "\n";
-    for (const auto& tet : v.tets) {
-      out << eid++ << " " << (tet[0] + 1) << " " << (tet[1] + 1) << " "
-          << (tet[2] + 1) << " " << (tet[3] + 1) << "\n";
+    if (order2 && !v.tet10.empty()) {
+      out << "3 " << (vi + 1) << " 11 " << v.tet10.size() << "\n";
+      for (const auto& tet : v.tet10) {
+        out << eid++;
+        for (std::uint32_t n : tet) out << " " << (n + 1);
+        out << "\n";
+      }
+    } else if (!v.tets.empty()) {
+      out << "3 " << (vi + 1) << " 4 " << v.tets.size() << "\n";
+      for (const auto& tet : v.tets) {
+        out << eid++ << " " << (tet[0] + 1) << " " << (tet[1] + 1) << " "
+            << (tet[2] + 1) << " " << (tet[3] + 1) << "\n";
+      }
     }
   }
   out << "$EndElements\n";
   return Status::ok();
+}
+
+Status write_gmsh_msh(const DagmcModel& model, std::string_view filepath) {
+  return write_gmsh_msh(model.mesh, filepath);
 }
 
 Status write_volume_stl(const FacetModel& mesh,

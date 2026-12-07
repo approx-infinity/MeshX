@@ -77,6 +77,15 @@ QString build_stylesheet(ThemeMode mode) {
   for (const auto& [k, v] : table) {
     qss.replace(QLatin1String(k), v);
   }
+  const bool dark = (mode == ThemeMode::Dark);
+  qss.replace(QLatin1String("@chevron_down_icon@"),
+              dark ? QLatin1String(":/icons/chevron_down_dark.png")
+                   : QLatin1String(":/icons/chevron_down_light.png"));
+  qss.replace(QLatin1String("@menu_check_icon@"),
+              dark ? QLatin1String(":/icons/check_accent_dark.png")
+                   : QLatin1String(":/icons/check_accent_light.png"));
+  qss.replace(QLatin1String("@menu_check_white_icon@"),
+              QLatin1String(":/icons/check_white.png"));
   return qss;
 }
 

@@ -1,5 +1,5 @@
-Desktop GUI (``meshx-gui``)
-===========================
+Desktop GUI
+===========
 
 ``meshx-gui`` provides an interactive Qt6 + OpenGL 3.3 workspace backed by the exact same ``meshx::api::Project`` facade as the CLI and Python API.
 
@@ -64,8 +64,8 @@ Keyboard Shortcuts
    * - ``V`` / ``S`` / ``M``
      - Pick Volume / Pick Surface / 3D Measure Tool
    * - ``F`` / ``1`` / ``3`` / ``7`` / ``5``
-     - Fit View / Front (``+X``) / Right (``+Y``) / Top (``+Z``) / Ortho
-   * - ``W`` / ``X`` / ``G``
-     - Wireframe / X-Ray / Ground Grid
-   * - ``H`` / ``Shift+H`` / ``I``
-     - Hide Selected / Show All / Isolate Selected
+     - Fit View / Front (``-Y``) / Right (``+X``) / Top (``+Z``) / Ortho
+   * - ``W`` / ``X`` / ``T`` / ``G``
+     - Wireframe / X-Ray / Volume Edges / Ground Grid
+   * - ``H`` / ``Shift+H`` / ``I`` / ``Del``
+     - Hide Selected / Show All / Isolate Selected / Delete Selected

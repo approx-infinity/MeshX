@@ -3,6 +3,7 @@
 
 #include <QHash>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
 
 #include <cstdint>
@@ -257,6 +258,18 @@ QIcon make_icon(IconId id, const QColor& color, int size) {
       p.setPen(QPen(blue, 1.4));
       p.drawEllipse(QPointF(12, 12), 2.8, 2.8);
       break;
+    case IconId::VolumeEdges:
+      // 3D cube outline with internal tetrahedral edges highlighted in teal
+      p.setPen(QPen(teal, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolygon(QPolygonF({{12, 3.5}, {20, 8}, {12, 20.5}, {4, 8}}));
+      p.drawLine(QPointF(4, 8), QPointF(20, 8));
+      p.drawLine(QPointF(12, 3.5), QPointF(12, 20.5));
+      p.setPen(QPen(sky, 1.2, Qt::DashLine, Qt::RoundCap));
+      p.drawLine(QPointF(4, 16), QPointF(20, 8));
+      p.drawLine(QPointF(4, 16), QPointF(12, 20.5));
+      p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      draw_cube_outline(p);
+      break;
     case IconId::FitView:
       p.setPen(QPen(blue, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
       p.drawPolyline(QPolygonF({{4, 9}, {4, 4}, {9, 4}}));
@@ -301,11 +314,24 @@ QIcon make_icon(IconId id, const QColor& color, int size) {
       p.drawLine(QPointF(5, 12), QPointF(19, 12));
       p.drawLine(QPointF(12, 5), QPointF(12, 19));
       break;
-    case IconId::ClipPlane:
-      draw_cube_outline(p);
-      p.setPen(QPen(sky, 2.0));
-      p.drawLine(QPointF(3, 12), QPointF(21, 12));
+    case IconId::ClipPlane: {
+      // Shaded lower volume + dashed clipped-away top + protruding teal/amber section slice
+      p.setPen(QPen(QColor(148, 163, 184), 1.15, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolygon(QPolygonF({{12, 3.2}, {19.5, 7.4}, {12, 11.6}, {4.5, 7.4}}));
+      p.drawLine(QPointF(4.5, 7.4), QPointF(4.5, 11.6)); p.drawLine(QPointF(19.5, 7.4), QPointF(19.5, 11.6));
+      p.setPen(QPen(QColor(30, 64, 175), 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(QColor(147, 197, 253)); p.drawPolygon(QPolygonF({{4.5, 11.6}, {12, 15.8}, {12, 20.6}, {4.5, 16.4}}));
+      p.setBrush(QColor(96, 165, 250)); p.drawPolygon(QPolygonF({{19.5, 11.6}, {12, 15.8}, {12, 20.6}, {19.5, 16.4}}));
+      p.setBrush(QColor(254, 243, 199)); p.setPen(QPen(orange, 1.45, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolygon(QPolygonF({{12, 7.4}, {19.5, 11.6}, {12, 15.8}, {4.5, 11.6}}));
+      p.setPen(QPen(orange, 1.05, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(7.5, 10.2), QPointF(9.6, 14.1));
+      p.drawLine(QPointF(10.5, 8.7), QPointF(13.5, 14.5));
+      p.drawLine(QPointF(14.4, 9.1), QPointF(16.5, 13.0));
+      p.setBrush(Qt::NoBrush); p.setPen(QPen(teal, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolygon(QPolygonF({{12, 6.2}, {21.5, 11.6}, {12, 17.0}, {2.5, 11.6}}));
       break;
+    }
     case IconId::EyeOn:
       p.setPen(QPen(teal, 1.7));
       p.drawEllipse(QPointF(12, 12), 8, 5);
@@ -342,6 +368,128 @@ QIcon make_icon(IconId id, const QColor& color, int size) {
       p.drawPolygon(QPolygonF({{5, 16}, {13, 6}, {19, 11}, {11, 20}, {5, 19}}));
       p.drawLine(QPointF(11, 20), QPointF(20, 20));
       break;
+    case IconId::FemBlocks:
+      // Isometric 3D volumetric block with 3 shaded faces and element subdivisions
+      p.setPen(QPen(QColor(30, 64, 175), 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(QColor(147, 197, 253));
+      p.drawPolygon(QPolygonF({{12, 3.0}, {20.5, 7.5}, {12, 12.0}, {3.5, 7.5}}));
+      p.setBrush(QColor(96, 165, 250));
+      p.drawPolygon(QPolygonF({{3.5, 7.5}, {12, 12.0}, {12, 21.0}, {3.5, 16.5}}));
+      p.setBrush(blue);
+      p.drawPolygon(QPolygonF({{20.5, 7.5}, {12, 12.0}, {12, 21.0}, {20.5, 16.5}}));
+      p.setPen(QPen(QColor(219, 234, 254), 1.1));
+      p.drawLine(QPointF(7.75, 5.25), QPointF(16.25, 9.75));
+      p.drawLine(QPointF(16.25, 5.25), QPointF(7.75, 9.75));
+      p.drawLine(QPointF(3.5, 12.0), QPointF(12, 16.5));
+      p.drawLine(QPointF(12, 16.5), QPointF(20.5, 12.0));
+      break;
+    case IconId::FemBC:
+      // Engineering fixed support wall (with hatch ticks) + applied load arrows
+      p.setPen(QPen(QColor(71, 85, 105), 2.0, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(7.5, 3.5), QPointF(7.5, 20.5));
+      p.setPen(QPen(QColor(100, 116, 139), 1.4, Qt::SolidLine, Qt::RoundCap));
+      for (double y : {6.5, 10.5, 14.5, 18.5}) {
+        p.drawLine(QPointF(7.5, y), QPointF(3.5, y + 2.5));
+      }
+      p.setPen(QPen(orange, 1.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      for (double y : {8.0, 16.0}) {
+        p.drawLine(QPointF(20.5, y), QPointF(9.5, y));
+        p.drawPolyline(QPolygonF({{13.0, y - 2.8}, {9.5, y}, {13.0, y + 2.8}}));
+      }
+      break;
+    case IconId::FemMaterials:
+      // Stacked 3-layer isometric material strata (metal / ceramic / base)
+      p.setPen(QPen(QColor(21, 128, 61), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(QColor(134, 239, 172));
+      p.drawPolygon(QPolygonF({{12, 11.5}, {20.5, 15.5}, {12, 19.5}, {3.5, 15.5}}));
+      p.setPen(QPen(QColor(180, 83, 9), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(QColor(253, 224, 71));
+      p.drawPolygon(QPolygonF({{12, 8.0}, {20.5, 12.0}, {12, 16.0}, {3.5, 12.0}}));
+      p.setPen(QPen(QColor(30, 64, 175), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(QColor(147, 197, 253));
+      p.drawPolygon(QPolygonF({{12, 4.5}, {20.5, 8.5}, {12, 12.5}, {3.5, 8.5}}));
+      break;
+    case IconId::FemSideSets:
+      // 3D cube with the front-right SIDE face highlighted in bright orange
+      p.setPen(QPen(QColor(100, 116, 139), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(QColor(226, 232, 240));
+      p.drawPolygon(QPolygonF({{12, 3.0}, {20.5, 7.5}, {12, 12.0}, {3.5, 7.5}}));
+      p.drawPolygon(QPolygonF({{3.5, 7.5}, {12, 12.0}, {12, 21.0}, {3.5, 16.5}}));
+      p.setBrush(orange);
+      p.setPen(QPen(QColor(194, 65, 12), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolygon(QPolygonF({{20.5, 7.5}, {12, 12.0}, {12, 21.0}, {20.5, 16.5}}));
+      break;
+    case IconId::FemNodeSets:
+      // Mesh cell wireframe with 4 bold highlighted corner vertex NODES
+      p.setPen(QPen(QColor(100, 116, 139), 1.4));
+      p.drawRect(QRectF(5.5, 5.5, 13.0, 13.0));
+      p.drawLine(QPointF(5.5, 18.5), QPointF(18.5, 5.5));
+      p.setPen(QPen(QColor(15, 118, 110), 1.3));
+      p.setBrush(orange);
+      for (QPointF pt : {QPointF(5.5, 5.5), QPointF(18.5, 5.5), QPointF(5.5, 18.5), QPointF(18.5, 18.5)}) {
+        p.drawEllipse(pt, 2.8, 2.8);
+      }
+      break;
+    case IconId::FemSizing:
+      // Graded mesh (fine cells on left -> coarse cell on right) showing mesh size transition
+      p.setBrush(QColor(224, 242, 254));
+      p.setPen(QPen(blue, 1.4));
+      p.drawRect(QRectF(3.5, 4.0, 17.0, 16.0));
+      p.drawLine(QPointF(12.0, 4.0), QPointF(12.0, 20.0));
+      p.setPen(QPen(teal, 1.3));
+      p.drawLine(QPointF(7.75, 4.0), QPointF(7.75, 20.0));
+      p.drawLine(QPointF(3.5, 8.0), QPointF(12.0, 8.0));
+      p.drawLine(QPointF(3.5, 12.0), QPointF(20.5, 12.0));
+      p.drawLine(QPointF(3.5, 16.0), QPointF(12.0, 16.0));
+      break;
+    case IconId::FemSurface:
+      // Single shaded 3D surface patch with diagonal triangulation edge
+      p.setBrush(QColor(254, 215, 170));
+      p.setPen(QPen(orange, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolygon(QPolygonF({{4.0, 7.0}, {16.5, 4.0}, {20.0, 17.0}, {7.5, 20.0}}));
+      p.drawLine(QPointF(4.0, 7.0), QPointF(20.0, 17.0));
+      break;
+    case IconId::MouseCursor:
+      p.setBrush(white);
+      p.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolygon(QPolygonF({{6, 3.5}, {6, 18.5}, {10.2, 14.5}, {13.6, 20.5}, {16.2, 19.2}, {12.8, 13.2}, {18, 12.8}}));
+      break;
+    case IconId::PaintBrush:
+      p.setPen(QPen(teal, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(QColor(153, 246, 228));
+      p.drawEllipse(QPointF(10.0, 14.0), 5.5, 5.5);
+      p.drawLine(QPointF(14.0, 10.0), QPointF(20.0, 4.0));
+      break;
+    case IconId::Lasso:
+      p.setPen(QPen(violet, 1.7, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolygon(QPolygonF({{5.0, 9.0}, {13.0, 4.0}, {19.5, 11.0}, {15.0, 19.0}, {6.0, 17.0}}));
+      p.setPen(QPen(violet, 1.6));
+      p.setBrush(violet);
+      p.drawEllipse(QPointF(6.0, 17.0), 2.0, 2.0);
+      break;
+    case IconId::ZoneBox:
+      p.setPen(QPen(sky, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(fill_subtle);
+      p.drawEllipse(QPointF(12.0, 12.0), 7.5, 7.5);
+      p.drawLine(QPointF(12.0, 4.5), QPointF(12.0, 19.5));
+      p.drawLine(QPointF(4.5, 12.0), QPointF(19.5, 12.0));
+      break;
+    case IconId::Undo: {
+      p.setPen(QPen(color, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      QPainterPath path; path.moveTo(5.5, 9.0); path.lineTo(13.5, 9.0);
+      path.quadTo(19.0, 9.0, 19.0, 13.8); path.quadTo(19.0, 18.5, 13.5, 18.5); path.lineTo(9.0, 18.5);
+      p.drawPath(path);
+      p.drawPolyline(QPolygonF({{9.2, 5.2}, {5.0, 9.0}, {9.2, 12.8}}));
+      break;
+    }
+    case IconId::Redo: {
+      p.setPen(QPen(color, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      QPainterPath path; path.moveTo(18.5, 9.0); path.lineTo(10.5, 9.0);
+      path.quadTo(5.0, 9.0, 5.0, 13.8); path.quadTo(5.0, 18.5, 10.5, 18.5); path.lineTo(15.0, 18.5);
+      p.drawPath(path);
+      p.drawPolyline(QPolygonF({{14.8, 5.2}, {19.0, 9.0}, {14.8, 12.8}}));
+      break;
+    }
   }
 
   QIcon out(pm);

@@ -147,4 +147,67 @@ double wcag_contrast_ratio(const QColor& a, const QColor& b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+const std::vector<ViewportBgPresetInfo>& viewport_bg_presets() {
+  static const std::vector<ViewportBgPresetInfo> kPresets = {
+      {ViewportBgPreset::ClassicCad, "cad", "Classic CAD Blue",
+       Rgb{0.2039f, 0.2039f, 0.4000f}, Rgb{0.710f, 0.710f, 0.784f}},
+      {ViewportBgPreset::StudioLight, "studio", "Studio Light",
+       Rgb{0.820f, 0.855f, 0.902f}, Rgb{0.973f, 0.980f, 0.988f}},
+      {ViewportBgPreset::PureWhite, "white", "Pure White",
+       Rgb{1.000f, 1.000f, 1.000f}, Rgb{1.000f, 1.000f, 1.000f}},
+      {ViewportBgPreset::SteelSlate, "slate", "Steel Slate",
+       Rgb{0.200f, 0.255f, 0.333f}, Rgb{0.392f, 0.455f, 0.545f}},
+      {ViewportBgPreset::DeepOcean, "ocean", "Deep Ocean",
+       Rgb{0.059f, 0.161f, 0.259f}, Rgb{0.169f, 0.357f, 0.518f}},
+      {ViewportBgPreset::TwilightCobalt, "twilight", "Twilight Cobalt",
+       Rgb{0.047f, 0.090f, 0.220f}, Rgb{0.141f, 0.220f, 0.361f}},
+      {ViewportBgPreset::ObsidianDark, "obsidian", "Obsidian Dark",
+       Rgb{0.067f, 0.094f, 0.153f}, Rgb{0.122f, 0.161f, 0.216f}},
+      {ViewportBgPreset::CarbonBlack, "carbon", "Carbon Black",
+       Rgb{0.035f, 0.035f, 0.043f}, Rgb{0.094f, 0.094f, 0.106f}},
+      {ViewportBgPreset::WarmSand, "sand", "Warm Sand",
+       Rgb{0.471f, 0.443f, 0.424f}, Rgb{0.906f, 0.898f, 0.894f}},
+  };
+  return kPresets;
+}
+
+ViewportBgPreset viewport_bg_preset_from_id(const QString& id) {
+  const QString k = id.trimmed().toLower();
+  if (k == "auto" || k.isEmpty()) return ViewportBgPreset::Auto;
+  if (k == "custom") return ViewportBgPreset::Custom;
+  for (const auto& p : viewport_bg_presets()) {
+    if (k == QLatin1String(p.id)) return p.preset;
+  }
+  return ViewportBgPreset::Auto;
+}
+
+const char* viewport_bg_preset_id(ViewportBgPreset preset) {
+  if (preset == ViewportBgPreset::Auto) return "auto";
+  if (preset == ViewportBgPreset::Custom) return "custom";
+  for (const auto& p : viewport_bg_presets()) {
+    if (p.preset == preset) return p.id;
+  }
+  return "auto";
+}
+
+std::pair<Rgb, Rgb> resolve_viewport_bg(ViewportBgPreset preset,
+                                        ThemeMode mode,
+                                        Rgb custom) {
+  if (preset == ViewportBgPreset::Auto) {
+    const Tokens& t = tokens_for(mode);
+    return {t.viewport_top, t.viewport_bottom};
+  }
+  if (preset == ViewportBgPreset::Custom) {
+    auto clamp01 = [](float v) { return std::clamp(v, 0.0f, 1.0f); };
+    const Rgb top{clamp01(custom.r * 0.82f), clamp01(custom.g * 0.82f), clamp01(custom.b * 0.82f)};
+    const Rgb bot{clamp01(custom.r * 1.10f), clamp01(custom.g * 1.10f), clamp01(custom.b * 1.10f)};
+    return {top, bot};
+  }
+  for (const auto& p : viewport_bg_presets()) {
+    if (p.preset == preset) return {p.top, p.bottom};
+  }
+  const Tokens& t = tokens_for(mode);
+  return {t.viewport_top, t.viewport_bottom};
+}
+
 }  // namespace meshx::gui

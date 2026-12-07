@@ -126,3 +126,18 @@ MESHX_TEST("Phase 4.4 & 4.5: 1e-5 gap is reported as a near-miss interface") {
   MESHX_REQUIRE(!res.value().near_miss_gaps.empty());
   MESHX_APPROX(res.value().near_miss_gaps.front().distance, 1e-5, 1e-7);
 }
+
+MESHX_TEST("Phase F1.4: SplitContact mode preserves touching surfaces and reports contact pairs") {
+  TopoDS_Shape a = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 2.0, 2.0, 2.0).Shape();
+  TopoDS_Shape b = BRepPrimAPI_MakeBox(gp_Pnt(2.0, 0, 0), 2.0, 2.0, 2.0).Shape();
+  Model m = make_two_solid_model(a, b);
+
+  ImprintOptions opts;
+  opts.interfaces = InterfaceMode::SplitContact;
+  auto res = imprint_and_merge(m, opts);
+  MESHX_REQUIRE(res.is_ok());
+  MESHX_CHECK(res.value().shared_surfaces == 0);
+  MESHX_CHECK(m.surfaces().size() == 12);
+  MESHX_REQUIRE(res.value().contact_pairs.size() == 1);
+  MESHX_CHECK(res.value().contact_pairs[0].vol_a != res.value().contact_pairs[0].vol_b);
+}

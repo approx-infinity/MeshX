@@ -14,6 +14,7 @@
 #include <QMainWindow>
 #include <QMenu>
 #include <QProgressBar>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStringList>
@@ -32,6 +33,8 @@
 #include "meshx/gui/app_state.hpp"
 #include "meshx/gui/collapsible_card.hpp"
 #include "meshx/gui/command_dock.hpp"
+#include "meshx/gui/fem_explorer_panel.hpp"
+#include "meshx/gui/fem_pipeline_panel.hpp"
 #include "meshx/gui/materials_panel.hpp"
 #include "meshx/gui/pipeline_state.hpp"
 #include "meshx/gui/pipeline_worker.hpp"
@@ -50,7 +53,10 @@ class MainWindow : public QMainWindow {
   explicit MainWindow(QWidget* parent = nullptr);
   ~MainWindow() override;
 
-  void open_cad_file(const QString& path);
+  void open_cad_file(const QString& path, const QString& source_unit = QString());
+  void set_import_source_unit(const QString& unit);
+  QComboBox* import_unit_combo() const { return import_unit_cb_; }
+  QLabel* import_unit_label() const { return import_unit_lbl_; }
   void open_python_cad_file(const QString& path,
                             const QString& target_var = QString(),
                             const QString& source_unit = QString(),
@@ -62,6 +68,24 @@ class MainWindow : public QMainWindow {
   void execute_command(const QString& raw, bool from_console = true);
   void enqueue_commands(const QStringList& commands);
   void run_from_step(StepId start_step);
+  void set_workbench(WorkbenchMode mode);
+  WorkbenchMode workbench() const { return app_state_.workbench(); }
+  SegmentedControl* workbench_switcher() const { return workbench_seg_; }
+  QStackedWidget* explorer_stack() const { return explorer_stack_; }
+  QStackedWidget* pipeline_stack() const { return pipeline_stack_; }
+  FemExplorerPanel* fem_explorer() const { return fem_explorer_; }
+  FemPipelinePanel* fem_pipeline() const { return fem_pipeline_; }
+  QAction* act_run_dagmc() const { return act_run_; }
+  QAction* act_verify_dagmc() const { return act_verify_; }
+  QAction* act_export_dagmc() const { return act_export_; }
+  QAction* act_fem_mesh() const { return act_fem_mesh_; }
+  QAction* act_fem_refine() const { return act_fem_refine_; }
+  QAction* act_fem_verify() const { return act_fem_verify_; }
+  QAction* act_fem_export() const { return act_fem_export_; }
+  QAction* act_volume_edges() const { return act_vol_edges_; }
+  QAction* act_delete() const { return act_delete_; }
+  QAction* act_undo() const { return act_undo_; }
+  QAction* act_redo() const { return act_redo_; }
   bool is_busy() const { return worker_ != nullptr; }
   ViewportWidget* viewport() const { return viewport_; }
   const ProjectSnapshot& snapshot() const { return snapshot_; }
@@ -84,6 +108,17 @@ class MainWindow : public QMainWindow {
  private:
   void setup_menus_and_toolbar();
   void setup_docks();
+  void setup_import_unit_controls(QVBoxLayout* body);
+  void sync_import_unit_ui();
+  void setup_fem_docks(QScrollArea* dagmc_pipe_scroll);
+  void setup_workbench_toolbar(QToolBar* tb, QMenu* view_menu);
+  void sync_workbench_ui(WorkbenchMode mode);
+  void refresh_fem_views();
+  void sync_fem_snapshot();
+  void sync_fem_selection();
+  void sync_fem_region_snapshot();
+  void wire_fem_region_controls();
+  void run_fem_local_refine_regions();
   void setup_status_bar();
   void apply_theme(ThemeMode mode);
   void refresh_icons();
@@ -137,7 +172,26 @@ class MainWindow : public QMainWindow {
   void on_export_python();
   void on_preferences();
   void on_run_all();
+  void on_fem_mesh();
+  void on_fem_auto_refine();
+  void on_fem_local_refine();
+  void on_fem_verify();
+  void on_export_exodus();
+  void on_export_vtu();
+  void on_export_msh();
   void on_toggle_theme();
+  void wire_edit_actions();
+  void on_delete_selected_volumes();
+  void delete_volumes_cmd(const QStringList& toks, const QString& raw_cmd, bool from_console);
+  void execute_delete_volumes(const std::vector<std::uint32_t>& ids,
+                              const QString& raw_cmd,
+                              bool from_console);
+  void apply_post_delete_ui(const std::set<std::uint32_t>& sel,
+                            const std::set<std::uint32_t>& hidden,
+                            bool fit_camera);
+  void setup_bg_menu(QMenu* view_menu);
+  void apply_viewport_bg(ViewportBgPreset preset, const QColor& custom = {});
+  void set_bgcolor_cmd(const QStringList& toks, const QString& raw_cmd, bool from_console);
 
   api::Project project_;
   AppState app_state_;
@@ -160,7 +214,18 @@ class MainWindow : public QMainWindow {
   QDockWidget* tree_dock_ = nullptr;
   QDockWidget* pipe_dock_ = nullptr;
   QDockWidget* cmd_dock_ = nullptr;
+  QStackedWidget* explorer_stack_ = nullptr;
+  QStackedWidget* pipeline_stack_ = nullptr;
   QTabWidget* explorer_tabs_ = nullptr;
+  FemExplorerPanel* fem_explorer_ = nullptr;
+  FemPipelinePanel* fem_pipeline_ = nullptr;
+  SegmentedControl* workbench_seg_ = nullptr;
+  QAction* act_fem_mesh_ = nullptr;
+  QAction* act_fem_refine_ = nullptr;
+  QAction* act_fem_verify_ = nullptr;
+  QAction* act_fem_export_ = nullptr;
+  QAction* act_wb_dagmc_ = nullptr;
+  QAction* act_wb_fem_ = nullptr;
   QTreeView* volume_tree_ = nullptr;
   ProjectTreeModel* tree_model_ = nullptr;
   ProjectTreeFilterProxy* tree_proxy_ = nullptr;
@@ -170,12 +235,14 @@ class MainWindow : public QMainWindow {
   CommandDockWidget* command_dock_ = nullptr;
   QMenu* recent_menu_ = nullptr;
   QButtonGroup* pick_group_ = nullptr;
+  QToolButton* btn_pick_mouse_ = nullptr;
   QToolButton* btn_pick_vol_ = nullptr;
   QToolButton* btn_pick_surf_ = nullptr;
   QToolButton* btn_pick_meas_ = nullptr;
   QToolButton* btn_color_by_ = nullptr;
   QToolButton* btn_clip_ = nullptr;
   QActionGroup* color_by_group_ = nullptr;
+  QActionGroup* bg_menu_group_ = nullptr;
   QActionGroup* clip_group_ = nullptr;
   QActionGroup* measure_plane_group_ = nullptr;
 
@@ -202,6 +269,7 @@ class MainWindow : public QMainWindow {
   QAction* act_save_proj_as_ = nullptr;
   QAction* act_undo_ = nullptr;
   QAction* act_redo_ = nullptr;
+  QAction* act_delete_ = nullptr;
   QAction* act_run_ = nullptr;
   QAction* act_verify_ = nullptr;
   QAction* act_export_ = nullptr;
@@ -210,12 +278,15 @@ class MainWindow : public QMainWindow {
   QAction* act_shaded_ = nullptr;
   QAction* act_wire_ = nullptr;
   QAction* act_xray_ = nullptr;
+  QAction* act_vol_edges_ = nullptr;
   QAction* act_grid_ = nullptr;
   QAction* act_ortho_ = nullptr;
   QAction* act_theme_ = nullptr;
   QAction* act_cancel_ = nullptr;
 
   // Pipeline parameter widgets (bound to settings_)
+  QComboBox* import_unit_cb_ = nullptr;
+  QLabel* import_unit_lbl_ = nullptr;
   QDoubleSpinBox* heal_tol_ = nullptr;
   QDoubleSpinBox* imprint_fuzzy_ = nullptr;
   QComboBox* overlap_policy_ = nullptr;
@@ -230,6 +301,7 @@ class MainWindow : public QMainWindow {
   QComboBox* mesher_combo_ = nullptr;
   QComboBox* gmsh_algo2d_combo_ = nullptr;
   QComboBox* gmsh_algo3d_combo_ = nullptr;
+  QSpinBox* gmsh_threads_sb_ = nullptr;
   QCheckBox* volume_tets_cb_ = nullptr;
   QSpinBox* ray_samples_ = nullptr;
   QSpinBox* openmc_particles_ = nullptr;

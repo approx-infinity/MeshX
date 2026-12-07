@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "meshx/gui/viewport_overlay.hpp"
 #include "meshx/gui/viewport_scene.hpp"
+#include "viewport_viewcube.hpp"
 
 #include <QFont>
 #include <QMatrix4x4>
@@ -17,26 +18,6 @@
 namespace meshx::gui {
 namespace {
 
-struct CubeFaceDef {
-  const char* label;
-  int idx[4];
-  float nx, ny, nz;
-  float yaw_deg;
-  float pitch_deg;
-};
-
-const std::array<CubeFaceDef, 6>& cube_faces() {
-  static constexpr std::array<CubeFaceDef, 6> kFaces = {{
-      {"FRONT", {1, 3, 7, 5},  1,  0,  0,   0.0f,   0.0f},
-      {"BACK",  {2, 0, 4, 6}, -1,  0,  0, 180.0f,   0.0f},
-      {"RIGHT", {3, 2, 6, 7},  0,  1,  0,  90.0f,   0.0f},
-      {"LEFT",  {0, 1, 5, 4},  0, -1,  0, -90.0f,   0.0f},
-      {"TOP",   {4, 5, 7, 6},  0,  0,  1,   0.0f,  89.0f},
-      {"BOT",   {0, 2, 3, 1},  0,  0, -1,   0.0f, -89.0f},
-  }};
-  return kFaces;
-}
-
 QPointF project_dir(const std::array<float, 16>& m,
                     float vx,
                     float vy,
@@ -46,50 +27,6 @@ QPointF project_dir(const std::array<float, 16>& m,
   const float sx = m[0] * vx + m[4] * vy + m[8] * vz;
   const float sy = m[1] * vx + m[5] * vy + m[9] * vz;
   return QPointF(center.x() + sx * radius, center.y() - sy * radius);
-}
-
-float view_z(const std::array<float, 16>& m, float vx, float vy, float vz) {
-  return m[2] * vx + m[6] * vy + m[10] * vz;
-}
-
-QRect iso_pill_rect(const QSize& size) {
-  return QRect(size.width() - 96, 102, 76, 22);
-}
-
-struct ProjectedFace {
-  QPolygonF poly;
-  QPointF center;
-  float depth;
-  const CubeFaceDef* def;
-};
-
-std::vector<ProjectedFace> build_visible_cube_faces(const QSize& size,
-                                                    const std::array<float, 16>& m) {
-  const QPointF ctr(size.width() - 58.0, 56.0);
-  const float r = 24.0f;
-  std::array<QPointF, 8> pts;
-  for (int i = 0; i < 8; ++i) {
-    const float x = (i & 1) ? 1.0f : -1.0f;
-    const float y = (i & 2) ? 1.0f : -1.0f;
-    const float z = (i & 4) ? 1.0f : -1.0f;
-    pts[i] = project_dir(m, x, y, z, ctr, r);
-  }
-
-  std::vector<ProjectedFace> vis;
-  for (const auto& f : cube_faces()) {
-    const float nz = view_z(m, f.nx, f.ny, f.nz);
-    if (nz <= 0.05f) continue;
-    QPolygonF poly;
-    QPointF avg(0, 0);
-    for (int k = 0; k < 4; ++k) {
-      poly << pts[f.idx[k]];
-      avg += pts[f.idx[k]];
-    }
-    vis.push_back(ProjectedFace{poly, avg / 4.0, nz, &f});
-  }
-  std::sort(vis.begin(), vis.end(),
-            [](const ProjectedFace& a, const ProjectedFace& b) { return a.depth < b.depth; });
-  return vis;
 }
 
 void draw_xyz_triad_and_scale(QPainter& p,
@@ -148,40 +85,6 @@ void draw_xyz_triad_and_scale(QPainter& p,
     p.drawText(QRect(bx, by - 18, px_len, 14), Qt::AlignCenter,
                QString("%1 cm").arg(nice, 0, 'g', 3));
   }
-}
-
-void draw_shaded_view_cube(QPainter& p,
-                           const QSize& size,
-                           const std::array<float, 16>& m,
-                           const Tokens& tok,
-                           bool dark) {
-  const auto faces = build_visible_cube_faces(size, m);
-  QFont f = p.font();
-  f.setPointSizeF(6.5);
-  f.setBold(false);
-  p.setFont(f);
-
-  for (const auto& pf : faces) {
-    const int shade = static_cast<int>(200 + 50 * std::clamp(pf.depth, 0.0f, 1.0f));
-    const QColor fill = dark ? QColor(shade / 5, shade / 5 + 5, shade / 4 + 12, 235)
-                             : QColor(shade, shade + 2, std::min(255, shade + 6), 240);
-    p.setBrush(fill);
-    p.setPen(QPen(tok.cube_edge, 1.2));
-    p.drawPolygon(pf.poly);
-    p.setPen(QColor(tok.text_primary));
-    p.drawText(QRectF(pf.center.x() - 22, pf.center.y() - 8, 44, 16),
-               Qt::AlignCenter, pf.def->label);
-  }
-
-  const QRect rc = iso_pill_rect(size);
-  p.setBrush(tok.overlay_pill_bg);
-  p.setPen(QPen(QColor(tok.border_subtle), 1.0));
-  p.drawRoundedRect(rc, 5, 5);
-  f.setPointSize(8);
-  f.setBold(false);
-  p.setFont(f);
-  p.setPen(QColor(tok.text_primary));
-  p.drawText(rc, Qt::AlignCenter, "Home / Iso");
 }
 
 void draw_plane_axes_overlay(QPainter& p, const OverlayStats& st, const Tokens& tok) {
@@ -278,7 +181,7 @@ void paint_viewport_overlays(QPainter& p,
   draw_plane_axes_overlay(p, stats, tok);
   draw_measure_overlay(p, stats, tok);
   draw_xyz_triad_and_scale(p, size, view_mat, stats, tok);
-  draw_shaded_view_cube(p, size, view_mat, tok, stats.dark_theme);
+  draw_shaded_view_cube(p, size, view_mat, tok, stats.hover_pos, stats.dark_theme);
   draw_stats_pill(p, size, stats, tok);
 
   // Box select marquee (GUI-4.9)
@@ -305,29 +208,6 @@ void paint_viewport_overlays(QPainter& p,
     p.setPen(QColor(tok.text_primary));
     p.drawText(rc, Qt::AlignCenter, stats.hover_tooltip);
   }
-}
-
-std::optional<ViewCubeHit> hit_test_view_cube(const QPoint& pos,
-                                              const QSize& size,
-                                              const std::array<float, 16>& view_mat) {
-  if (iso_pill_rect(size).contains(pos)) {
-    return ViewCubeHit{45.0f, 30.0f, "Iso"};
-  }
-  // Corner / edge ring around View Cube v2 snaps to 45 deg isometric views (GUI-4.7)
-  const QPointF ctr(size.width() - 58.0, 56.0);
-  const auto faces = build_visible_cube_faces(size, view_mat);
-  for (auto it = faces.rbegin(); it != faces.rend(); ++it) {
-    if (it->poly.containsPoint(QPointF(pos), Qt::OddEvenFill)) {
-      const QPointF d = QPointF(pos) - it->center;
-      if (std::hypot(d.x(), d.y()) > 16.0) {
-        const float yaw = it->def->yaw_deg + (pos.x() >= ctr.x() ? 45.0f : -45.0f);
-        const float pitch = (pos.y() < ctr.y()) ? 30.0f : -30.0f;
-        return ViewCubeHit{yaw, pitch, "Corner"};
-      }
-      return ViewCubeHit{it->def->yaw_deg, it->def->pitch_deg, it->def->label};
-    }
-  }
-  return std::nullopt;
 }
 
 namespace {

@@ -90,6 +90,12 @@ int meshx_set_volume_color(meshx_project* p, uint32_t volume_id, float r, float 
   return p->proj.set_volume_color(volume_id, meshx::Rgb{r, g, b}) ? 0 : 1;
 }
 
+size_t meshx_delete_volumes(meshx_project* p, const uint32_t* ids, size_t count) {
+  if (!p || !ids || count == 0) return 0;
+  std::vector<uint32_t> vec(ids, ids + count);
+  return p->proj.delete_volumes(vec);
+}
+
 int meshx_heal(meshx_project* p, double tolerance, int unify_faces) {
   if (!p) return 1;
   return record_status(p, p->proj.heal(tolerance, unify_faces != 0));
@@ -173,11 +179,26 @@ int meshx_facet_mesh_algo(meshx_project* p,
                         int volume_tets,
                         int gmsh_algorithm_2d,
                         int gmsh_algorithm_3d) {
+  return meshx_facet_mesh_algo_threads(p, deflection, angular_deg, min_size,
+                                       max_size, mesher, volume_tets,
+                                       gmsh_algorithm_2d, gmsh_algorithm_3d, 4);
+}
+
+int meshx_facet_mesh_algo_threads(meshx_project* p,
+                        double deflection,
+                        double angular_deg,
+                        double min_size,
+                        double max_size,
+                        const char* mesher,
+                        int volume_tets,
+                        int gmsh_algorithm_2d,
+                        int gmsh_algorithm_3d,
+                        int gmsh_threads) {
   if (!p) return 1;
   return record_status(
       p, p->proj.facet(deflection, angular_deg, {}, {}, min_size, max_size,
                        mesher ? mesher : "occt", volume_tets != 0,
-                       gmsh_algorithm_2d, gmsh_algorithm_3d));
+                       gmsh_algorithm_2d, gmsh_algorithm_3d, gmsh_threads));
 }
 
 int meshx_is_gmsh_available(void) {
@@ -227,6 +248,163 @@ int meshx_export_dagmc_ex(meshx_project* p,
 int meshx_export_tet_h5m(meshx_project* p, const char* tet_h5m_path) {
   if (!p) return 1;
   return record_status(p, p->proj.export_dagmc("", "", "", "", tet_h5m_path ? tet_h5m_path : ""));
+}
+
+size_t meshx_set_volume_block(meshx_project* p,
+                              const uint32_t* ids,
+                              size_t count,
+                              uint32_t block_id,
+                              const char* block_name) {
+  if (!p || !ids) return 0;
+  std::vector<uint32_t> vec(ids, ids + count);
+  return p->proj.set_volume_block(vec, block_id, block_name ? block_name : "");
+}
+
+uint32_t meshx_create_sideset(meshx_project* p,
+                              const uint32_t* surface_ids,
+                              size_t count,
+                              uint32_t sideset_id,
+                              const char* name,
+                              const char* bc_type) {
+  if (!p || !surface_ids) return 0;
+  std::vector<uint32_t> vec(surface_ids, surface_ids + count);
+  return p->proj.create_sideset(vec, sideset_id, name ? name : "", bc_type ? bc_type : "");
+}
+
+uint32_t meshx_create_sideset_plane(meshx_project* p,
+                                    double px, double py, double pz,
+                                    double nx, double ny, double nz,
+                                    uint32_t sideset_id,
+                                    const char* name,
+                                    const char* bc_type,
+                                    double tol) {
+  if (!p) return 0;
+  return p->proj.create_sideset_by_plane({px, py, pz}, {nx, ny, nz}, sideset_id,
+                                         name ? name : "", bc_type ? bc_type : "", tol);
+}
+
+uint32_t meshx_create_nodeset(meshx_project* p,
+                              const uint32_t* node_indices,
+                              size_t count,
+                              uint32_t nodeset_id,
+                              const char* name) {
+  if (!p || !node_indices) return 0;
+  std::vector<uint32_t> vec(node_indices, node_indices + count);
+  return p->proj.create_nodeset(vec, nodeset_id, name ? name : "");
+}
+
+uint32_t meshx_create_nodeset_surfaces(meshx_project* p,
+                                       const uint32_t* surface_ids,
+                                       size_t count,
+                                       uint32_t nodeset_id,
+                                       const char* name) {
+  if (!p || !surface_ids) return 0;
+  std::vector<uint32_t> vec(surface_ids, surface_ids + count);
+  return p->proj.create_nodeset_by_surfaces(vec, nodeset_id, name ? name : "");
+}
+
+void meshx_set_volume_mesh_size(meshx_project* p, uint32_t volume_id, double min_size, double max_size) {
+  if (p) p->proj.set_volume_mesh_size(volume_id, min_size, max_size);
+}
+
+void meshx_set_surface_mesh_size(meshx_project* p, uint32_t surface_id, double min_size, double max_size) {
+  if (p) p->proj.set_surface_mesh_size(surface_id, min_size, max_size);
+}
+
+void meshx_set_curve_mesh_size(meshx_project* p, uint32_t curve_id, double min_size, double max_size) {
+  if (p) p->proj.set_curve_mesh_size(curve_id, min_size, max_size);
+}
+
+int meshx_generate_fem_mesh(meshx_project* p,
+                            double max_size,
+                            double min_size,
+                            int element_order,
+                            const char* mesher,
+                            int curvature_sizing,
+                            double size_gradation) {
+  return meshx_generate_fem_mesh_threads(p, max_size, min_size, element_order,
+                                           mesher, curvature_sizing,
+                                           size_gradation, 2);
+}
+
+int meshx_generate_fem_mesh_threads(meshx_project* p,
+                            double max_size,
+                            double min_size,
+                            int element_order,
+                            const char* mesher,
+                            int curvature_sizing,
+                            double size_gradation,
+                            int gmsh_threads) {
+  if (!p) return 1;
+  meshx::api::FemMeshSpec spec;
+  spec.max_mesh_size = max_size;
+  spec.min_mesh_size = min_size;
+  spec.element_order = (element_order == 2) ? 2 : 1;
+  spec.mesher = mesher ? mesher : "gmsh";
+  spec.curvature_sizing = (curvature_sizing != 0);
+  spec.size_gradation = size_gradation;
+  spec.gmsh_threads = gmsh_threads;
+  return record_status(p, p->proj.generate_fem_mesh(spec));
+}
+
+int meshx_auto_refine_fem(meshx_project* p,
+                          int max_iters,
+                          double min_jacobian,
+                          double max_rel_vol_error,
+                          double max_size,
+                          int element_order) {
+  if (!p) return 1;
+  meshx::api::FemAutoRefineSpec spec;
+  spec.mesh.max_mesh_size = max_size;
+  spec.mesh.element_order = (element_order == 2) ? 2 : 1;
+  spec.max_iters = max_iters;
+  spec.min_scaled_jacobian = min_jacobian;
+  spec.max_rel_volume_error = max_rel_vol_error;
+  return record_status(p, p->proj.auto_refine_fem(spec));
+}
+
+int meshx_verify_fem(meshx_project* p,
+                     double min_jacobian,
+                     meshx_fem_verify_result* out) {
+  if (!p) return 1;
+  auto res = p->proj.verify_fem(min_jacobian);
+  if (res.is_err()) {
+    p->last_error = res.error().message;
+    return 1;
+  }
+  p->last_error.clear();
+  if (out) {
+    const auto& r = res.value();
+    out->passed = r.passed ? 1 : 0;
+    out->conformal_boundary = r.conformal_boundary ? 1 : 0;
+    out->elem_order = r.elem_order;
+    out->total_blocks = r.total_blocks;
+    out->total_tets = r.total_tets;
+    out->total_tet10 = r.total_tet10;
+    out->inverted_tets = r.inverted_tets;
+    out->poor_tets = r.poor_tets;
+    out->boundary_mismatches = r.boundary_mismatches;
+    out->min_scaled_jacobian = r.min_scaled_jacobian;
+    out->avg_scaled_jacobian = r.avg_scaled_jacobian;
+    out->max_aspect_ratio = r.max_aspect_ratio;
+    out->min_dihedral_deg = r.min_dihedral_deg;
+    out->max_dihedral_deg = r.max_dihedral_deg;
+    out->max_rel_volume_error = r.max_rel_volume_error;
+  }
+  return 0;
+}
+
+int meshx_export_exodus(meshx_project* p,
+                        const char* exo_path,
+                        const char* msh_path,
+                        const char* vtu_path,
+                        const char* report_json_path) {
+  if (!p) return 1;
+  return record_status(
+      p, p->proj.export_fem(exo_path ? exo_path : "",
+                            msh_path ? msh_path : "",
+                            vtu_path ? vtu_path : "",
+                            report_json_path ? report_json_path : ""));
 }
 
 size_t meshx_volume_count(const meshx_project* p) {

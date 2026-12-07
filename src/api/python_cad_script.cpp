@@ -38,7 +38,9 @@ def _is_cq_workplane(o):
     return hasattr(o, "vals") and hasattr(o, "newObject")
 
 def _is_cq_shape(o):
-    return hasattr(o, "wrapped") and hasattr(o, "Solids") and not hasattr(o, "solids")
+    return hasattr(o, "wrapped") and hasattr(o, "Solids") and (
+        "cadquery" in _mod(o) or not hasattr(o, "solids")
+    )
 
 def _is_paramak_reactor(o):
     return (not _is_cq_assembly(o)) and hasattr(o, "shapes_and_components") and (
@@ -91,6 +93,8 @@ def _solids_from_ocp(ocp_shape):
     out = []
     if ocp_shape is None or (hasattr(ocp_shape, "IsNull") and ocp_shape.IsNull()):
         return out
+    if not hasattr(ocp_shape, "ShapeType"):
+        return [ocp_shape]
     exp = TopExp_Explorer(ocp_shape, TopAbs_SOLID)
     while exp.More():
         s = TopoDS.Solid_s(exp.Current())

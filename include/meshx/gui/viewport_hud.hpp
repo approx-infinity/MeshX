@@ -51,6 +51,7 @@ class ViewportLeftToolbar : public QFrame {
 
  private:
   QButtonGroup* pick_grp_ = nullptr;
+  int active_pick_id_ = 0;
   QList<QToolButton*> buttons_;
 };
 

@@ -16,6 +16,8 @@
 #include <QTextStream>
 #include <QToolButton>
 
+#include <algorithm>
+
 #include "meshx/gui/command_exec.hpp"
 #include "meshx/gui/icons.hpp"
 #include "meshx/gui/ui_components.hpp"
@@ -44,6 +46,7 @@ void MainWindow::open_project_dir(const QString& dir_path) {
       sidecar.value("mesher", QString::fromStdString(settings_.mesher)).toString().toStdString();
   settings_.gmsh_algo_2d = sidecar.value("gmsh_algo_2d", settings_.gmsh_algo_2d).toInt();
   settings_.gmsh_algo_3d = sidecar.value("gmsh_algo_3d", settings_.gmsh_algo_3d).toInt();
+  settings_.gmsh_threads = sidecar.value("gmsh_threads", settings_.gmsh_threads).toInt();
   settings_.volume_tets = sidecar.value("volume_tets", settings_.volume_tets).toBool();
   settings_.ray_samples =
       static_cast<std::size_t>(sidecar.value("ray_samples", QVariant::fromValue(settings_.ray_samples)).toULongLong());
@@ -91,6 +94,7 @@ void MainWindow::save_project_dir(const QString& dir_path) {
   sidecar.setValue("mesher", QString::fromStdString(settings_.mesher));
   sidecar.setValue("gmsh_algo_2d", settings_.gmsh_algo_2d);
   sidecar.setValue("gmsh_algo_3d", settings_.gmsh_algo_3d);
+  sidecar.setValue("gmsh_threads", settings_.gmsh_threads);
   sidecar.setValue("volume_tets", settings_.volume_tets);
   sidecar.setValue("ray_samples", QVariant::fromValue<qulonglong>(settings_.ray_samples));
   sidecar.setValue("graveyard", settings_.graveyard);
@@ -238,6 +242,7 @@ void MainWindow::on_save_recipe() {
   r.mesher = settings_.mesher;
   r.gmsh_algorithm_2d = settings_.gmsh_algo_2d;
   r.gmsh_algorithm_3d = settings_.gmsh_algo_3d;
+  r.gmsh_threads = settings_.gmsh_threads;
   r.volume_tets = settings_.volume_tets;
   r.ray_samples = settings_.ray_samples;
   r.output_h5m = "model.h5m";
@@ -270,6 +275,7 @@ void MainWindow::on_open_recipe() {
   settings_.mesher = r.mesher;
   settings_.gmsh_algo_2d = r.gmsh_algorithm_2d;
   settings_.gmsh_algo_3d = r.gmsh_algorithm_3d;
+  settings_.gmsh_threads = r.gmsh_threads;
   settings_.volume_tets = r.volume_tets;
   settings_.ray_samples = r.ray_samples;
   sync_widgets_from_settings();
@@ -342,9 +348,20 @@ void MainWindow::sync_widgets_from_settings() {
   const bool is_gmsh = (settings_.mesher == "gmsh");
   sync_algo(gmsh_algo2d_combo_, settings_.gmsh_algo_2d, is_gmsh);
   sync_algo(gmsh_algo3d_combo_, settings_.gmsh_algo_3d, is_gmsh && settings_.volume_tets);
+  if (gmsh_threads_sb_) {
+    gmsh_threads_sb_->blockSignals(true);
+    gmsh_threads_sb_->setValue(std::clamp(settings_.gmsh_threads, 1, 64));
+    gmsh_threads_sb_->blockSignals(false);
+  }
+  if (fem_pipeline_) {
+    fem_pipeline_->set_gmsh_threads(settings_.gmsh_threads);
+    fem_pipeline_->set_gmsh_algorithm_2d(settings_.gmsh_algo_2d);
+    fem_pipeline_->set_gmsh_algorithm_3d(settings_.gmsh_algo_3d);
+  }
   if (fac_form_) {
     fac_form_->setRowVisible(gmsh_algo2d_combo_, is_gmsh);
     fac_form_->setRowVisible(gmsh_algo3d_combo_, is_gmsh);
+    fac_form_->setRowVisible(gmsh_threads_sb_, is_gmsh);
   }
   if (volume_tets_cb_) {
     volume_tets_cb_->blockSignals(true); volume_tets_cb_->setChecked(settings_.volume_tets); volume_tets_cb_->blockSignals(false);
@@ -371,6 +388,7 @@ void MainWindow::refresh_volume_tree() {
   sync_selection_to_tree(app_state_.selection().volumes);
   if (materials_panel_) materials_panel_->refresh(snapshot_.volumes);
   if (props_panel_) props_panel_->set_known_materials(tree_model_->known_materials());
+  refresh_fem_views();
 }
 
 void MainWindow::sync_selection_to_tree(const std::set<std::uint32_t>& selected) {

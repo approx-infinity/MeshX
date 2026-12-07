@@ -9,7 +9,7 @@ target_link_libraries(test_geom
 
 add_executable(test_import_heal unit/test_import_heal.cpp)
 target_link_libraries(test_import_heal
-  PRIVATE meshx::facet TKPrim TKSTEP TKIGES TKXSBase TKBRep TKMath TKernel meshx_warnings
+  PRIVATE meshx::facet TKPrim ${MESHX_OCCT_DE_LIBS} TKBRep TKMath TKernel meshx_warnings
 )
 
 add_executable(test_imprint unit/test_imprint.cpp)
@@ -24,13 +24,24 @@ target_link_libraries(test_materials_tags
 
 add_executable(test_faceting unit/test_faceting.cpp)
 target_link_libraries(test_faceting
-  PRIVATE meshx::facet TKPrim TKBRep TKMath TKernel meshx_warnings
+  PRIVATE meshx::facet meshx::fem TKPrim TKBRep TKMath TKernel meshx_warnings
 )
 
 add_executable(test_h5m_io unit/test_h5m_io.cpp)
 target_link_libraries(test_h5m_io
   PRIVATE meshx::dagmc HDF5::HDF5 TKPrim TKBRep TKMath TKernel meshx_warnings
 )
+
+add_executable(test_exodus_io unit/test_exodus_io.cpp)
+target_link_libraries(test_exodus_io
+  PRIVATE meshx::verify meshx::fem TKPrim TKBRep TKMath TKernel meshx_warnings
+)
+
+add_executable(test_fem_refine unit/test_fem_refine.cpp)
+target_link_libraries(test_fem_refine
+  PRIVATE meshx::api meshx::verify meshx::fem TKPrim TKBO TKBool TKTopAlgo TKBRep TKMath TKernel meshx_warnings
+)
+target_include_directories(test_fem_refine SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 
 add_executable(test_verify unit/test_verify.cpp)
 target_link_libraries(test_verify
@@ -39,7 +50,7 @@ target_link_libraries(test_verify
 
 add_executable(test_api_pipeline unit/test_api_pipeline.cpp)
 target_link_libraries(test_api_pipeline
-  PRIVATE meshx::api TKPrim TKSTEP TKXSBase TKBRep TKMath TKernel meshx_warnings
+  PRIVATE meshx::api meshx_c TKPrim ${MESHX_OCCT_DE_LIBS} TKBRep TKMath TKernel meshx_warnings
 )
 target_include_directories(test_api_pipeline SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 
@@ -68,6 +79,10 @@ if(Catch2_FOUND)
   target_compile_definitions(test_faceting PRIVATE MESHX_USE_CATCH2=1)
   target_link_libraries(test_h5m_io PRIVATE Catch2::Catch2WithMain)
   target_compile_definitions(test_h5m_io PRIVATE MESHX_USE_CATCH2=1)
+  target_link_libraries(test_exodus_io PRIVATE Catch2::Catch2WithMain)
+  target_compile_definitions(test_exodus_io PRIVATE MESHX_USE_CATCH2=1)
+  target_link_libraries(test_fem_refine PRIVATE Catch2::Catch2WithMain)
+  target_compile_definitions(test_fem_refine PRIVATE MESHX_USE_CATCH2=1)
   target_link_libraries(test_verify PRIVATE Catch2::Catch2WithMain)
   target_compile_definitions(test_verify PRIVATE MESHX_USE_CATCH2=1)
   target_link_libraries(test_api_pipeline PRIVATE Catch2::Catch2WithMain)
@@ -85,6 +100,8 @@ add_test(NAME imprint_tests COMMAND test_imprint)
 add_test(NAME materials_tags_tests COMMAND test_materials_tags)
 add_test(NAME faceting_tests COMMAND test_faceting)
 add_test(NAME h5m_io_tests COMMAND test_h5m_io)
+add_test(NAME exodus_io_tests COMMAND test_exodus_io)
+add_test(NAME fem_refine_tests COMMAND test_fem_refine)
 add_test(NAME verify_tests COMMAND test_verify)
 add_test(NAME api_pipeline_tests COMMAND test_api_pipeline)
 add_test(NAME golden_corpus_tests COMMAND test_golden_corpus)
@@ -127,6 +144,14 @@ if(MESHX_WITH_GUI)
   target_link_libraries(test_gui_widgets PRIVATE meshx_gui_lib meshx_warnings)
   add_test(NAME gui_widget_tests COMMAND test_gui_widgets)
   set_tests_properties(gui_widget_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+  )
+
+  add_executable(test_fem_gui gui/test_fem_gui.cpp)
+  target_link_libraries(test_fem_gui PRIVATE meshx_gui_lib TKPrim TKBRep TKMath TKernel meshx_warnings)
+  target_include_directories(test_fem_gui SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
+  add_test(NAME fem_gui_tests COMMAND test_fem_gui)
+  set_tests_properties(fem_gui_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
   )
 endif()

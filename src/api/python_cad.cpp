@@ -307,8 +307,9 @@ Status import_python_cad_script(Project& project,
   const fs::path step_path = tmp.dir / "model.step";
   const fs::path manifest_path = tmp.dir / "manifest.txt";
   Status ist = Status::ok();
+  const std::string py_unit = opts.source_unit.empty() ? "cm" : opts.source_unit;
   if (fs::exists(step_path) && !fs::exists(brep_path)) {
-    ist = project.import_cad(step_path.string());
+    ist = project.import_cad(step_path.string(), py_unit);
     if (ist.is_err()) return ist;
   } else {
     std::ifstream bin(brep_path, std::ios::binary);
@@ -328,7 +329,7 @@ Status import_python_cad_script(Project& project,
           {helper_py.string(), script_arg, tmp.dir.string(), opts.target_name, "--step"},
           opts.cancel, step_log);
       if (s_rst.is_ok() && fs::exists(step_path)) {
-        ist = project.import_cad(step_path.string());
+        ist = project.import_cad(step_path.string(), py_unit);
       }
       if (ist.is_err()) return ist;
     }

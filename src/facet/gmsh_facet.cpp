@@ -25,8 +25,9 @@ namespace {
 
 struct TempDirGuard {
   std::filesystem::path dir;
+  bool keep = false;
   ~TempDirGuard() {
-    if (!dir.empty()) {
+    if (!dir.empty() && !keep) {
       std::error_code ec;
       std::filesystem::remove_all(dir, ec);
     }
@@ -57,45 +58,20 @@ double surface_tris_area(const std::vector<Vec3>& nodes,
   return total;
 }
 
-std::vector<Vec3> compact_referenced_nodes(
-    const std::vector<Vec3>& raw_nodes,
-    std::vector<FacetSurface>& surfaces,
-    std::vector<FacetVolume>& volumes) {
-  std::vector<std::uint32_t> remap(raw_nodes.size(),
-                                   std::numeric_limits<std::uint32_t>::max());
-  std::vector<Vec3> compact;
-  // Compact surface vertices first [0..N_surf) so H5M and 3D volume tets share indices 1-to-1.
-  for (auto& s : surfaces) {
-    for (auto& t : s.tris) {
-      for (int k = 0; k < 3; ++k) {
-        const std::uint32_t old_idx = t[static_cast<std::size_t>(k)];
-        if (remap[old_idx] == std::numeric_limits<std::uint32_t>::max()) {
-          remap[old_idx] = static_cast<std::uint32_t>(compact.size());
-          compact.push_back(raw_nodes[old_idx]);
-        }
-        t[static_cast<std::size_t>(k)] = remap[old_idx];
-      }
-    }
-  }
-  for (auto& v : volumes) {
-    for (auto& tet : v.tets) {
-      for (int k = 0; k < 4; ++k) {
-        const std::uint32_t old_idx = tet[static_cast<std::size_t>(k)];
-        if (remap[old_idx] == std::numeric_limits<std::uint32_t>::max()) {
-          remap[old_idx] = static_cast<std::uint32_t>(compact.size());
-          compact.push_back(raw_nodes[old_idx]);
-        }
-        tet[static_cast<std::size_t>(k)] = remap[old_idx];
-      }
-    }
-  }
-  return compact;
-}
-
 int resolve_gmsh_threads(const FacetingSpec& spec) {
   if (!spec.parallel) return 1;
+  if (const char* raw = std::getenv("MESHX_GMSH_THREADS")) {
+    char* end = nullptr;
+    const long requested = std::strtol(raw, &end, 10);
+    if (end != raw && *end == '\0' && requested > 0) {
+      return static_cast<int>(std::clamp(requested, 1L, 64L));
+    }
+  }
+  if (spec.gmsh_threads > 0) {
+    return std::clamp(spec.gmsh_threads, 1, 64);
+  }
   const unsigned hw = std::thread::hardware_concurrency();
-  return static_cast<int>(std::clamp(hw > 0 ? hw : 4U, 1U, 64U));
+  return static_cast<int>(std::clamp(hw > 0 ? std::min(hw, 4U) : 2U, 1U, 4U));
 }
 
 Status run_gmsh_process(const std::string& gmsh_bin,
@@ -114,17 +90,11 @@ Status run_gmsh_process(const std::string& gmsh_bin,
   if (pid == 0) {
     ::close(pipefd[0]); ::dup2(pipefd[1], STDOUT_FILENO); ::dup2(pipefd[1], STDERR_FILENO); ::close(pipefd[1]);
     if (::chdir(work_dir.c_str()) != 0) _exit(127);
-    std::string geo_name = geo_path.filename().string();
-    std::string nt_str = std::to_string(std::max(1, num_threads));
-    char* const argv[] = {const_cast<char*>(gmsh_bin.c_str()),
-                          const_cast<char*>(geo_name.c_str()),
-                          const_cast<char*>("-nt"),
-                          const_cast<char*>(nt_str.c_str()),
-                          const_cast<char*>("-v"),
-                          const_cast<char*>("1"),
-                          const_cast<char*>("-nopopup"),
-                          const_cast<char*>("-"),
-                          nullptr};
+    std::string geo_name = geo_path.filename().string(), nt_str = std::to_string(std::max(1, num_threads));
+    char* const argv[] = {const_cast<char*>(gmsh_bin.c_str()), const_cast<char*>(geo_name.c_str()),
+                          const_cast<char*>("-nt"), const_cast<char*>(nt_str.c_str()),
+                          const_cast<char*>("-v"), const_cast<char*>("1"),
+                          const_cast<char*>("-nopopup"), const_cast<char*>("-"), nullptr};
     ::execvp(gmsh_bin.c_str(), argv);
     _exit(127);
   }
@@ -176,88 +146,43 @@ std::string find_gmsh_executable() {
 
 bool is_gmsh_available() { return !find_gmsh_executable().empty(); }
 
+namespace detail {
+void emit_gmsh_sizing_fields(std::ostringstream& out,
+                             const geom::Model& model,
+                             const FacetingSpec& spec,
+                             const GmshSizingPlan& plan,
+                             bool safe_fallback);
+}  // namespace detail
+
 std::string build_gmsh_geo_script(const std::string& brep_filename,
                                   const std::string& msh_filename,
                                   const geom::Model& model,
                                   const FacetingSpec& spec,
                                   bool safe_fallback) {
-  const double diag = std::max(1e-6, model.bbox().diagonal());
-  const double ang = std::clamp(spec.angular_deg > 0.0 ? spec.angular_deg : 15.0,
-                                1.0, 60.0);
+  const double ang = std::clamp(spec.angular_deg > 0.0 ? spec.angular_deg : 15.0, 1.0, 60.0);
   const int pts_per_circle = std::max(12, static_cast<int>(std::lround(360.0 / ang)));
   const int nthreads = safe_fallback ? 1 : resolve_gmsh_threads(spec);
-
-  double global_max = spec.max_mesh_size;
-  if (global_max <= 0.0) {
-    // Derive a balanced upper bound when only deflection/preset is given so flat
-    // CAD faces are not over-subdivided while curvature sizing handles curved regions.
-    const double defl = (spec.deflection > 0.0) ? spec.deflection : diag * 0.002;
-    global_max = std::clamp(std::sqrt(std::max(1e-9, defl) * diag) * 2.0,
-                            diag * 0.025, diag * 0.25);
-  }
-  double global_min = (spec.min_mesh_size > 0.0) ? spec.min_mesh_size : (global_max * 0.15);
-  auto tighten_min = [&](const FacetingOverride& ov) {
-    if (ov.min_mesh_size > 0.0) global_min = std::min(global_min, ov.min_mesh_size);
-    if (ov.max_mesh_size > 0.0) global_min = std::min(global_min, ov.max_mesh_size * 0.5);
-  };
-  for (const auto& [_, ov] : spec.per_volume) tighten_min(ov);
-  for (const auto& [_, ov] : spec.per_surface) tighten_min(ov);
-  if (global_min > global_max) global_min = global_max;
+  const GmshSizingPlan plan = plan_gmsh_sizing(model, spec);
 
   std::ostringstream out;
   out << std::setprecision(12);
-  out << "SetFactory(\"OpenCASCADE\");\n";
-  // Keep 1D/2D single-threaded so OCCT B-Rep evaluations stay thread-safe and
-  // Mesh.AlgorithmSwitchOnFailure catches face failures instead of aborting OpenMP;
-  // use all threads for pure-C++ 3D HXT tetrahedral meshing.
-  out << "General.NumThreads = " << nthreads << ";\n";
-  out << "Mesh.MaxNumThreads1D = 1;\n";
-  out << "Mesh.MaxNumThreads2D = 1;\n";
-  out << "Mesh.MaxNumThreads3D = " << nthreads << ";\n";
-  out << "Merge \"" << brep_filename << "\";\n";
+  out << "SetFactory(\"OpenCASCADE\");\nGeneral.NumThreads = " << nthreads << ";\n"
+      << "Mesh.MaxNumThreads1D = 1;\nMesh.MaxNumThreads2D = 1;\nMesh.MaxNumThreads3D = " << nthreads << ";\n"
+      << "Merge \"" << brep_filename << "\";\n";
   const int alg2d = safe_fallback ? 1 : (spec.gmsh_algorithm_2d > 0 ? spec.gmsh_algorithm_2d : 5);
-  out << "Mesh.Algorithm = " << alg2d << ";\n";
-  out << "Mesh.AlgorithmSwitchOnFailure = 1;\n";
-  out << "Mesh.LcIntegrationPrecision = " << (safe_fallback ? "1e-3" : "1e-4") << ";\n";
-  out << "Mesh.MeshSizeFromCurvature = " << (safe_fallback ? 0 : pts_per_circle) << ";\n";
-  out << "Mesh.MeshSizeMin = " << global_min << ";\n";
-  out << "Mesh.MeshSizeMax = " << global_max << ";\n";
-
-  // Apply local per-volume and per-surface mesh size limits using BBox fields.
-  std::vector<int> box_fields;
-  int field_id = 1;
-  const double pad = std::max(1e-5, diag * 1e-5);
-  auto add_box_override = [&](const BBox& box, const FacetingOverride& ov) {
-    if (ov.max_mesh_size <= 0.0 && ov.min_mesh_size <= 0.0) return;
-    const double vin = (ov.max_mesh_size > 0.0) ? ov.max_mesh_size : ov.min_mesh_size;
-    out << "Field[" << field_id << "] = Box;\n";
-    out << "Field[" << field_id << "].VIn = " << vin << ";\n";
-    out << "Field[" << field_id << "].VOut = " << global_max << ";\n";
-    out << "Field[" << field_id << "].XMin = " << (box.lo.x - pad) << ";\n";
-    out << "Field[" << field_id << "].YMin = " << (box.lo.y - pad) << ";\n";
-    out << "Field[" << field_id << "].ZMin = " << (box.lo.z - pad) << ";\n";
-    out << "Field[" << field_id << "].XMax = " << (box.hi.x + pad) << ";\n";
-    out << "Field[" << field_id << "].YMax = " << (box.hi.y + pad) << ";\n";
-    out << "Field[" << field_id << "].ZMax = " << (box.hi.z + pad) << ";\n";
-    box_fields.push_back(field_id++);
-  };
-
-  for (const auto& [vid, ov] : spec.per_volume) {
-    if (const auto* v = model.find_volume(vid)) add_box_override(v->bbox, ov);
+  out << "Mesh.Algorithm = " << alg2d << ";\nMesh.AlgorithmSwitchOnFailure = 1;\n"
+      << "Mesh.LcIntegrationPrecision = " << (safe_fallback ? "2e-3" : "1e-3") << ";\n"
+      << "Mesh.MeshSizeFromCurvature = " << ((safe_fallback || !spec.curvature_sizing) ? 0 : pts_per_circle) << ";\n"
+      << "Mesh.MeshSizeExtendFromBoundary = " << ((spec.size_gradation > 0.0) ? 1 : 0) << ";\n"
+      << "Mesh.MeshSizeMin = " << plan.global_min << ";\nMesh.MeshSizeMax = " << plan.global_max << ";\n"
+      << "Mesh.ElementOrder = " << (spec.element_order == 2 ? 2 : 1) << ";\n";
+  if (spec.element_order == 2 && spec.fast_order2) {
+    out << "Mesh.SecondOrderLinear = 1;\n";
   }
-  for (const auto& [sid, ov] : spec.per_surface) {
-    if (const auto* s = model.find_surface(sid)) add_box_override(s->bbox, ov);
+  if (spec.generate_volume_tets && spec.optimize_mesh) {
+    out << "Mesh.Optimize = 1;\nMesh.OptimizeThreshold = " << (plan.has_ultra_thin ? "0.01" : "0.2") << ";\n";
   }
-  if (!box_fields.empty()) {
-    out << "Field[" << field_id << "] = Min;\n";
-    out << "Field[" << field_id << "].FieldsList = {";
-    for (std::size_t i = 0; i < box_fields.size(); ++i) {
-      if (i > 0) out << ", ";
-      out << box_fields[i];
-    }
-    out << "};\n";
-    out << "Background Field = " << field_id << ";\n";
-  }
+  detail::emit_gmsh_sizing_fields(out, model, spec, plan, safe_fallback);
 
   if (spec.generate_volume_tets) {
     const int alg3d = safe_fallback ? 1 : (spec.gmsh_algorithm_3d > 0 ? spec.gmsh_algorithm_3d : 10);
@@ -273,7 +198,7 @@ std::string build_gmsh_geo_script(const std::string& brep_filename,
 }
 
 Result<FacetModel> build_facet_model_from_gmsh_msh(const geom::Model& model,
-                                                   const GmshMshData& msh) {
+                                                   GmshMshData msh) {
   const auto& g_surfs = model.surfaces();
   const auto& g_vols = model.volumes();
   if (msh.surfaces.size() < g_surfs.size()) {
@@ -346,18 +271,14 @@ Result<FacetModel> build_facet_model_from_gmsh_msh(const geom::Model& model,
     FacetSurface& fs = out.surfaces[si];
     fs.global_id = gs.id.value;
     fs.bc = gs.bc;
-    fs.tris = msh.surfaces[gmsh_for_geom[si]].tris;
+    fs.tris = std::move(msh.surfaces[gmsh_for_geom[si]].tris);
+    fs.tri6 = std::move(msh.surfaces[gmsh_for_geom[si]].tri6);
     fs.fwd_vol = find_vol_idx(gs.fwd_vol);
     fs.rev_vol = find_vol_idx(gs.rev_vol);
-    if (fs.fwd_vol >= 0 && static_cast<std::size_t>(fs.fwd_vol) < out.volumes.size()) {
-      out.volumes[static_cast<std::size_t>(fs.fwd_vol)].surf_indices.push_back(
-          static_cast<std::uint32_t>(si));
-    }
-    if (fs.rev_vol >= 0 && fs.rev_vol != fs.fwd_vol &&
-        static_cast<std::size_t>(fs.rev_vol) < out.volumes.size()) {
-      out.volumes[static_cast<std::size_t>(fs.rev_vol)].surf_indices.push_back(
-          static_cast<std::uint32_t>(si));
-    }
+    if (fs.fwd_vol >= 0 && static_cast<std::size_t>(fs.fwd_vol) < out.volumes.size())
+      out.volumes[static_cast<std::size_t>(fs.fwd_vol)].surf_indices.push_back(static_cast<std::uint32_t>(si));
+    if (fs.rev_vol >= 0 && fs.rev_vol != fs.fwd_vol && static_cast<std::size_t>(fs.rev_vol) < out.volumes.size())
+      out.volumes[static_cast<std::size_t>(fs.rev_vol)].surf_indices.push_back(static_cast<std::uint32_t>(si));
   }
 
   // Match volume tets from Gmsh dim=3 entities back onto CAD volumes (BBox + surf overlap).
@@ -385,73 +306,68 @@ Result<FacetModel> build_facet_model_from_gmsh_msh(const geom::Model& model,
     }
     if (best_mv != std::numeric_limits<std::size_t>::max()) {
       vol_used[best_mv] = true;
-      out.volumes[vi].tets = msh.volumes[best_mv].tets;
+      out.volumes[vi].tets = std::move(msh.volumes[best_mv].tets);
+      out.volumes[vi].tet10 = std::move(msh.volumes[best_mv].tet10);
     }
   }
 
-  out.nodes = compact_referenced_nodes(msh.nodes, out.surfaces, out.volumes);
+  out.elem_order = (!out.volumes.empty() && !out.volumes[0].tet10.empty()) ? 2 : 1;
+  // Gmsh node indices already form the shared surface/tet numbering. Move the
+  // array instead of compacting into a second full-size coordinate buffer.
+  out.nodes = std::move(msh.nodes);
   return Result<FacetModel>::ok(std::move(out));
 }
 
-Result<FacetModel> facet_gmsh_subprocess(const geom::Model& model,
-                                         const FacetingSpec& spec) {
+Result<FacetModel> facet_gmsh_subprocess(const geom::Model& model, const FacetingSpec& spec) {
   const std::string gmsh_bin = find_gmsh_executable();
   if (gmsh_bin.empty()) {
-    return Result<FacetModel>::err(
-        ErrorCode::FacetingError,
-        "Gmsh executable not found on PATH or /usr/bin/gmsh. Install 'gmsh' or "
-        "use the 'occt' mesher.");
+    return Result<FacetModel>::err(ErrorCode::FacetingError,
+        "Gmsh executable not found on PATH or /usr/bin/gmsh. Install 'gmsh' or use the 'occt' mesher.");
   }
-
-  const auto stamp =
-      std::chrono::steady_clock::now().time_since_epoch().count();
-  TempDirGuard tmp{
-      std::filesystem::temp_directory_path() /
-      ("meshx_gmsh_" + std::to_string(::getpid()) + "_" +
-       std::to_string(stamp))};
+  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  TempDirGuard tmp{std::filesystem::temp_directory_path() /
+                   ("meshx_gmsh_" + std::to_string(::getpid()) + "_" + std::to_string(stamp))};
   std::error_code ec;
   std::filesystem::create_directories(tmp.dir, ec);
-  if (ec) {
-    return Result<FacetModel>::err(ErrorCode::IoError,
-                                   "Failed to create Gmsh temp working directory");
-  }
+  if (ec) return Result<FacetModel>::err(ErrorCode::IoError, "Failed to create Gmsh temp working directory");
 
-  const std::filesystem::path brep_path = tmp.dir / "model.brep";
-  const std::filesystem::path geo_path = tmp.dir / "mesh.geo";
-  const std::filesystem::path msh_path = tmp.dir / "mesh.msh";
-
+  const std::filesystem::path brep_path = tmp.dir / "model.brep", geo_path = tmp.dir / "mesh.geo", msh_path = tmp.dir / "mesh.msh";
   if (!BRepTools::Write(model.compound(), brep_path.string().c_str(),
-                        Standard_False, Standard_False,
-                        TopTools_FormatVersion_CURRENT)) {
-    return Result<FacetModel>::err(ErrorCode::IoError,
-                                   "Failed to export B-Rep for Gmsh");
+                        Standard_False, Standard_False, TopTools_FormatVersion_CURRENT)) {
+    return Result<FacetModel>::err(ErrorCode::IoError, "Failed to export B-Rep for Gmsh");
   }
 
-  auto write_geo = [&](bool safe_fallback) -> Status {
+  auto run_attempt = [&](const FacetingSpec& active_spec, bool safe_fallback,
+                       int threads, std::string& out_log) -> Status {
     std::ofstream geo_out(geo_path);
-    if (!geo_out) {
-      return Status::err(ErrorCode::IoError, "Failed to write Gmsh .geo script");
-    }
-    geo_out << build_gmsh_geo_script("model.brep", "mesh.msh", model, spec, safe_fallback);
-    return Status::ok();
+    if (!geo_out) return Status::err(ErrorCode::IoError, "Failed to write Gmsh .geo script");
+    geo_out << build_gmsh_geo_script("model.brep", "mesh.msh", model, active_spec, safe_fallback);
+    geo_out.close();
+    return run_gmsh_process(gmsh_bin, tmp.dir, geo_path, threads, spec.cancel, out_log);
   };
-
-  if (Status wst = write_geo(false); wst.is_err()) {
-    return Result<FacetModel>::err(wst.error().code, wst.error().message);
-  }
+  auto is_plc_failure = [](const std::string& log) {
+    return log.find("PLC Error") != std::string::npos ||
+           log.find("Invalid boundary mesh") != std::string::npos;
+  };
+  const bool keep_tmp = std::getenv("MESHX_KEEP_GMSH_TMP") != nullptr;
+  const int nthreads = resolve_gmsh_threads(spec);
 
   std::string gmsh_log;
-  Status rst = run_gmsh_process(gmsh_bin, tmp.dir, geo_path,
-                                resolve_gmsh_threads(spec), spec.cancel, gmsh_log);
+  Status rst = run_attempt(spec, false, nthreads, gmsh_log);
   if (rst.is_err() && rst.error().code != ErrorCode::Cancelled) {
     std::error_code rm_ec;
     std::filesystem::remove(msh_path, rm_ec);
-    if (Status wst = write_geo(true); wst.is_err()) {
-      return Result<FacetModel>::err(wst.error().code, wst.error().message);
+    const bool plc = is_plc_failure(gmsh_log);
+    if (plc && spec.gmsh_algorithm_2d == 6) {
+      tmp.keep = keep_tmp;
+      return Result<FacetModel>::err(rst.error().code, rst.error().message);
     }
-    std::string fallback_log;
-    Status fb_rst = run_gmsh_process(gmsh_bin, tmp.dir, geo_path, 1, spec.cancel, fallback_log);
+    FacetingSpec retry_spec = spec;
+    if (plc) retry_spec.gmsh_algorithm_2d = 6;
+    std::string fb_log;
+    Status fb_rst = run_attempt(retry_spec, !plc, plc ? nthreads : 1, fb_log);
     if (fb_rst.is_err()) {
+      tmp.keep = keep_tmp;
       return Result<FacetModel>::err(fb_rst.error().code, fb_rst.error().message);
     }
   } else if (rst.is_err()) {
@@ -462,7 +378,7 @@ Result<FacetModel> facet_gmsh_subprocess(const geom::Model& model,
   if (msh_res.is_err()) {
     return Result<FacetModel>::err(msh_res.error().code, msh_res.error().message);
   }
-  return build_facet_model_from_gmsh_msh(model, msh_res.value());
+  return build_facet_model_from_gmsh_msh(model, std::move(msh_res.value()));
 }
 
 }  // namespace meshx

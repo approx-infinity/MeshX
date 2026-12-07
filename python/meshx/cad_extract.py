@@ -37,7 +37,9 @@ def is_cq_workplane(obj: Any) -> bool:
 
 
 def is_cq_shape(obj: Any) -> bool:
-    return hasattr(obj, "wrapped") and hasattr(obj, "Solids") and not hasattr(obj, "solids")
+    return hasattr(obj, "wrapped") and hasattr(obj, "Solids") and (
+        "cadquery" in _mod(obj) or not hasattr(obj, "solids")
+    )
 
 
 def is_paramak_reactor(obj: Any) -> bool:
@@ -94,6 +96,8 @@ def _solids_from_ocp(ocp_shape: Any) -> list[Any]:
 
     if ocp_shape is None or (hasattr(ocp_shape, "IsNull") and ocp_shape.IsNull()):
         return []
+    if not hasattr(ocp_shape, "ShapeType"):
+        return [ocp_shape]
     out: list[Any] = []
     exp = TopExp_Explorer(ocp_shape, TopAbs_SOLID)
     while exp.More():

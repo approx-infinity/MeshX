@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import sys
 
@@ -22,8 +21,14 @@ extensions = [
     "sphinx.ext.viewcode",
     "sphinx.ext.intersphinx",
     "sphinx_copybutton",
-    "sphinx_design",
+    "myst_nb",
+    "sphinx_rtd_theme",
 ]
+
+nb_execution_mode = "force"
+nb_execution_in_temp = True
+nb_execution_timeout = 600
+nb_execution_show_tb = True
 
 templates_path = ["_templates"]
 exclude_patterns = [
@@ -41,26 +46,31 @@ exclude_patterns = [
 source_suffix = ".rst"
 master_doc = "index"
 
-html_theme = "furo"
-html_title = "MeshX 0.1.0"
-html_logo = "_static/meshx.svg"
+html_theme = "sphinx_rtd_theme"
+html_title = "MeshX Documentation"
+html_logo = "_static/meshx-sidebar.svg"
 html_favicon = "_static/meshx.svg"
 html_static_path = ["_static"]
-html_css_files = ["meshx_viewer.css"]
-html_js_files = ["meshx_viewer.js"]
+html_css_files = ["docs.css"]
 
 html_theme_options = {
-    "light_css_variables": {
-        "color-brand-primary": "#2563EB",
-        "color-brand-content": "#1D4ED8",
-    },
-    "dark_css_variables": {
-        "color-brand-primary": "#60A5FA",
-        "color-brand-content": "#93C5FD",
-    },
-    "source_repository": "https://github.com/approx-infinity/cad2dagmc",
-    "source_branch": "gui",
-    "source_directory": "docs/",
+    "logo_only": True,
+    "prev_next_buttons_location": "bottom",
+    "style_external_links": False,
+    "style_nav_header_background": "#343131",
+    "collapse_navigation": True,
+    "sticky_navigation": True,
+    "navigation_depth": 3,
+    "includehidden": True,
+    "titles_only": False,
+}
+
+html_context = {
+    "display_github": True,
+    "github_user": "approx-infinity",
+    "github_repo": "MeshX",
+    "github_version": "gui",
+    "conf_py_path": "/docs/",
 }
 
 autodoc_member_order = "bysource"
@@ -71,14 +81,3 @@ napoleon_numpy_docstring = True
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
 }
-
-# Preserve generated assets even when built without libmeshx_c.so
-if not os.environ.get("MESHX_LIB"):
-    for cand in [
-        ROOT / "build" / "release" / "libmeshx_c.so",
-        ROOT / "build" / "dev" / "libmeshx_c.so",
-        ROOT / "build" / "gui" / "libmeshx_c.so",
-    ]:
-        if cand.exists():
-            os.environ["MESHX_LIB"] = str(cand)
-            break

@@ -481,11 +481,9 @@ Result<FacetingResult> facet_geom_model(const geom::Model& model,
   }
 
   // Conformal refinement for global + per-volume / per-surface max_mesh_size (OCCT only).
-  if (spec.backend == MesherBackend::Occt) {
-    refine_mesh_conformal(out.model, spec);
-  }
-
+  if (spec.backend == MesherBackend::Occt) refine_mesh_conformal(out.model, spec);
   out.flipped_volumes = orient_volumes_outward(out.model);
+  sync_fem_sets_from_mesh(out.model);
   out.quality = compute_facet_quality(out.model);
   out.quality.total_tetrahedra = total_tetrahedra(out.model);
   out.accuracy = audit_faceting_accuracy(model, out.model);

@@ -29,6 +29,7 @@ Single-command conversion from CAD/mesh/Python script to verified DAGMC ``.h5m``
      [--deflection d] \
      [--mesher occt|gmsh] \
      [--gmsh-algo2d N] [--gmsh-algo3d N] \
+     [--threads N] \
      [--volume-tets] \
      [--overlaps error|ignore|priority|split] \
      [--graveyard] \
@@ -45,6 +46,9 @@ Execute a declarative YAML or JSON recipe:
 .. code-block:: bash
 
    meshx run <recipe.yaml>
+
+For ``fem-convert``, ``--threads N`` sets the Gmsh meshing thread count as well.
+Both commands default to 2 threads; values from 1 to 64 are supported.
 
 ``meshx verify``
 ^^^^^^^^^^^^^^^^
@@ -108,6 +112,9 @@ Recipe Reference
    * - ``gmsh_algorithm_2d`` / ``gmsh_algorithm_3d``
      - ``5`` / ``10``
      - Gmsh 2D/3D meshing algorithms
+   * - ``gmsh_threads``
+     - ``2``
+     - Gmsh meshing thread count (1–64); higher counts can use more memory
    * - ``volume_tets``
      - ``false``
      - Also generate conformal 3D tetrahedra (forces Gmsh)

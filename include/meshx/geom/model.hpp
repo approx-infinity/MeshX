@@ -85,6 +85,10 @@ class Model {
   LengthUnit working_unit() const { return working_unit_; }
   LengthUnit source_unit() const { return source_unit_; }
   double unit_scale() const { return unit_scale_; }
+  void set_source_unit_info(LengthUnit src) {
+    source_unit_ = src;
+    unit_scale_ = unit_scale_factor(source_unit_, working_unit_);
+  }
   const ToleranceContext& tolerances() const { return tolerances_; }
   void set_tolerances(const ToleranceContext& tol) { tolerances_ = tol; }
 
@@ -115,6 +119,9 @@ class Model {
 
   BBox bbox() const { return bbox_; }
   bool empty() const { return volumes_.empty(); }
+
+  // Remove specified volumes, preserving surviving IDs and metadata.
+  std::size_t remove_volumes(const std::vector<VolumeId>& ids);
 
  private:
   void rebuild_tables(const std::vector<VolumeInfo>& carried_volumes);

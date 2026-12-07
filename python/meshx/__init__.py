@@ -2,6 +2,7 @@
 """meshx Python API — simple, readable wrapper over libmeshx_c."""
 
 from .project import (
+    FemQualityReport,
     Project,
     VerifyReport,
     VolumeInfo,
@@ -16,6 +17,7 @@ from .project import (
 )
 
 __all__ = [
+    "FemQualityReport",
     "Project",
     "VerifyReport",
     "VolumeInfo",

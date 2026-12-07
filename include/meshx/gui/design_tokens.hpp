@@ -4,6 +4,9 @@
 #include <QColor>
 #include <QString>
 
+#include <utility>
+#include <vector>
+
 #include "meshx/core/math.hpp"
 
 namespace meshx::gui {
@@ -11,6 +14,28 @@ namespace meshx::gui {
 enum class ThemeMode {
   Light,
   Dark,
+};
+
+enum class ViewportBgPreset {
+  Auto = 0,
+  ClassicCad = 1,
+  StudioLight = 2,
+  PureWhite = 3,
+  SteelSlate = 4,
+  DeepOcean = 5,
+  TwilightCobalt = 6,
+  ObsidianDark = 7,
+  CarbonBlack = 8,
+  WarmSand = 9,
+  Custom = 10,
+};
+
+struct ViewportBgPresetInfo {
+  ViewportBgPreset preset;
+  const char* id;
+  const char* label;
+  Rgb top;
+  Rgb bottom;
 };
 
 // Single source of truth for all UI and 3D viewport colors (Sprint GUI-1).
@@ -73,5 +98,12 @@ QColor material_swatch_color(std::size_t index);
 
 // WCAG 2.1 contrast ratio between two hex/QColor values (1.0 .. 21.0).
 double wcag_contrast_ratio(const QColor& a, const QColor& b);
+
+const std::vector<ViewportBgPresetInfo>& viewport_bg_presets();
+ViewportBgPreset viewport_bg_preset_from_id(const QString& id);
+const char* viewport_bg_preset_id(ViewportBgPreset preset);
+std::pair<Rgb, Rgb> resolve_viewport_bg(ViewportBgPreset preset,
+                                        ThemeMode mode,
+                                        Rgb custom = Rgb{0.20f, 0.25f, 0.35f});
 
 }  // namespace meshx::gui

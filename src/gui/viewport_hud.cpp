@@ -97,6 +97,10 @@ ViewportLeftToolbar::ViewportLeftToolbar(QWidget* parent) : QFrame(parent) {
   auto* b_vol = add_btn(IconId::PickVolume, "Pick Volumes (V)", 0);
   add_btn(IconId::PickSurface, "Pick Surfaces (S)", 1);
   add_btn(IconId::Measure, "Measure Distance (M)", 2);
+  add_btn(IconId::PaintBrush, "Paint Refinement Patch (B)", 3);
+  add_btn(IconId::Eraser, "Erase Painted Selection (E)", 6);
+  add_btn(IconId::Lasso, "Lasso Partial Region (L)", 4);
+  add_btn(IconId::ZoneBox, "Place 3D Refinement Zone (Z)", 5);
   b_vol->setChecked(true);
 
   auto* sep = new QFrame(this);
@@ -116,8 +120,15 @@ ViewportLeftToolbar::ViewportLeftToolbar(QWidget* parent) : QFrame(parent) {
   connect(add_btn(IconId::Export, "Save Viewport PNG Screenshot"), &QToolButton::clicked,
           this, &ViewportLeftToolbar::screenshot_requested);
 
-  connect(pick_grp_, &QButtonGroup::idClicked, this,
-          &ViewportLeftToolbar::pick_mode_requested);
+  connect(pick_grp_, &QButtonGroup::idClicked, this, [this](int id) {
+    if (id >= 3 && id == active_pick_id_) {
+      set_pick_mode(0);
+      emit pick_mode_requested(0);
+      return;
+    }
+    active_pick_id_ = id;
+    emit pick_mode_requested(id);
+  });
   set_dark_theme(false);
   adjustSize();
 }
@@ -136,6 +147,7 @@ void ViewportLeftToolbar::set_dark_theme(bool dark) {
 }
 
 void ViewportLeftToolbar::set_pick_mode(int mode) {
+  active_pick_id_ = mode;
   if (auto* b = pick_grp_->button(mode)) {
     pick_grp_->blockSignals(true);
     b->setChecked(true);

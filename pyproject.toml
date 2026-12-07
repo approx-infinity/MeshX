@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: BSD-3-Clause
 [build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
+requires = ["scikit-build-core>=0.9"]
+build-backend = "scikit_build_core.build"
 
 [project]
 name = "meshx"
 version = "0.1.0"
-description = "Convert CAD geometry into watertight DAGMC .h5m models for Monte Carlo transport"
+description = "Convert CAD geometry into watertight DAGMC .h5m and FEM Exodus II .exo meshes"
 readme = "README.md"
 license = { text = "BSD-3-Clause" }
 requires-python = ">=3.10"
-dependencies = []
+dependencies = ["gmsh"]
 
 [project.optional-dependencies]
 cadquery = ["cadquery>=2.4"]
@@ -19,5 +19,12 @@ build123d = ["build123d"]
 numpy = ["numpy"]
 all = ["cadquery>=2.4", "paramak", "numpy"]
 
-[tool.setuptools.packages.find]
-where = ["python"]
+[tool.scikit-build]
+cmake.version = ">=3.22"
+cmake.build-type = "Release"
+cmake.args = [
+    "-DMESHX_BUILD_TESTS=OFF",
+    "-DMESHX_WITH_GUI=OFF",
+    "-DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON",
+]
+wheel.packages = ["python/meshx"]

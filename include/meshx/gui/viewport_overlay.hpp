@@ -46,7 +46,7 @@ struct OverlayStats {
 };
 
 struct ViewCubeHit {
-  float yaw_deg = 45.0f;
+  float yaw_deg = -45.0f;
   float pitch_deg = 30.0f;
   QString name;
 };

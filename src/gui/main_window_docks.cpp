@@ -31,6 +31,10 @@ void MainWindow::setup_docks() {
 
   tree_filter_ = new QLineEdit(tree_panel);
   tree_filter_->setPlaceholderText("Search volumes, IDs, or materials (Ctrl+F)...");
+  tree_filter_->setClearButtonEnabled(true);
+  for (auto* cb : tree_filter_->findChildren<QToolButton*>()) {
+    cb->setAccessibleName("Clear search"); cb->setToolTip("Clear search");
+  }
 
   auto* pill_row = new QHBoxLayout();
   pill_row->setContentsMargins(0, 0, 0, 0);
@@ -56,20 +60,22 @@ void MainWindow::setup_docks() {
   connect(filter_grp, &QButtonGroup::idClicked, tree_proxy_, &ProjectTreeFilterProxy::set_pill_mode);
 
   volume_tree_ = new QTreeView(tree_panel);
+  volume_tree_->setObjectName("VolumeTreeView");
   volume_tree_->setModel(tree_proxy_);
   volume_tree_->setUniformRowHeights(true);
   volume_tree_->setAlternatingRowColors(true);
+  volume_tree_->setIndentation(14);
+  volume_tree_->setAllColumnsShowFocus(true);
   volume_tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
   volume_tree_->setSelectionBehavior(QAbstractItemView::SelectRows);
   volume_tree_->setItemDelegateForColumn(2, new MaterialComboDelegate(tree_model_, volume_tree_));
   volume_tree_->setContextMenuPolicy(Qt::CustomContextMenu);
   auto* hdr = volume_tree_->header();
   hdr->setStretchLastSection(false);
-  hdr->setMinimumSectionSize(44);
-  hdr->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-  hdr->setSectionResizeMode(1, QHeaderView::Stretch);
+  hdr->setMinimumSectionSize(38);
+  hdr->setSectionResizeMode(0, QHeaderView::Stretch);
+  hdr->setSectionResizeMode(1, QHeaderView::ResizeToContents);
   hdr->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-  hdr->setSectionResizeMode(3, QHeaderView::ResizeToContents);
 
   connect(volume_tree_->selectionModel(), &QItemSelectionModel::selectionChanged,
           this, [this](const QItemSelection&, const QItemSelection&) {
@@ -110,6 +116,8 @@ void MainWindow::setup_docks() {
     menu.addAction("Isolate Selected (I)", this, [this] { execute_command("isolate", false); });
     menu.addAction("Hide Selected (H)", this, [this] { execute_command("hide", false); });
     menu.addAction("Show All (Shift+H)", this, [this] { execute_command("show all", false); });
+    menu.addSeparator();
+    menu.addAction("Delete Selected (Del)", this, &MainWindow::on_delete_selected_volumes);
     menu.exec(volume_tree_->viewport()->mapToGlobal(pos));
   });
 
@@ -177,7 +185,6 @@ void MainWindow::setup_docks() {
             update_surface_properties(sid);
           });
   explorer_tabs_->addTab(materials_panel_, "Materials && BCs");
-  tree_dock_->setWidget(explorer_tabs_);
   addDockWidget(Qt::LeftDockWidgetArea, tree_dock_);
 
   // Right Dock: PIPELINE & INSPECTOR (7 Left-Aligned Collapsible Step Cards + Stacked Inspector)
@@ -203,6 +210,7 @@ void MainWindow::setup_docks() {
   connect(btn_open_prj, &QPushButton::clicked, this, &MainWindow::on_open_project);
   imp_btns->addWidget(btn_imp_cad); imp_btns->addWidget(btn_open_prj);
   step_cards_[0]->body_layout()->addLayout(imp_btns);
+  setup_import_unit_controls(step_cards_[0]->body_layout());
   lay->addWidget(step_cards_[0]);
 
   // 2. Heal
@@ -309,7 +317,9 @@ void MainWindow::setup_docks() {
   gmsh_algo2d_combo_->setToolTip("Gmsh 2D surface algorithm (Mesh.Algorithm)");
   gmsh_algo2d_combo_->setEnabled(settings_.mesher == "gmsh");
   connect(gmsh_algo2d_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, mark_fac_dirty](int) {
-    settings_.gmsh_algo_2d = gmsh_algo2d_combo_->currentData().toInt(); mark_fac_dirty();
+    settings_.gmsh_algo_2d = gmsh_algo2d_combo_->currentData().toInt();
+    if (fem_pipeline_) fem_pipeline_->set_gmsh_algorithm_2d(settings_.gmsh_algo_2d);
+    mark_fac_dirty();
   });
   fac_form_->addRow("Gmsh 2D Algo:", gmsh_algo2d_combo_);
   gmsh_algo3d_combo_ = new QComboBox(step_cards_[4]);
@@ -320,9 +330,20 @@ void MainWindow::setup_docks() {
   gmsh_algo3d_combo_->setToolTip("Gmsh 3D tetrahedral algorithm (Mesh.Algorithm3D)");
   gmsh_algo3d_combo_->setEnabled(settings_.mesher == "gmsh" && settings_.volume_tets);
   connect(gmsh_algo3d_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, mark_fac_dirty](int) {
-    settings_.gmsh_algo_3d = gmsh_algo3d_combo_->currentData().toInt(); mark_fac_dirty();
+    settings_.gmsh_algo_3d = gmsh_algo3d_combo_->currentData().toInt();
+    if (fem_pipeline_) fem_pipeline_->set_gmsh_algorithm_3d(settings_.gmsh_algo_3d);
+    mark_fac_dirty();
   });
   fac_form_->addRow("Gmsh 3D Algo:", gmsh_algo3d_combo_);
+  gmsh_threads_sb_ = new QSpinBox(step_cards_[4]);
+  gmsh_threads_sb_->setRange(1, 64);
+  gmsh_threads_sb_->setValue(settings_.gmsh_threads);
+  gmsh_threads_sb_->setToolTip("Number of Gmsh meshing threads (1–64). More threads can use more memory.");
+  connect(gmsh_threads_sb_, qOverload<int>(&QSpinBox::valueChanged), this, [this, mark_fac_dirty](int v) {
+    settings_.gmsh_threads = v;
+    mark_fac_dirty();
+  });
+  fac_form_->addRow("Gmsh threads:", gmsh_threads_sb_);
   volume_tets_cb_ = new QCheckBox("Generate 3D Volume Mesh (Tet)", step_cards_[4]);
   volume_tets_cb_->setToolTip(
       "Run Gmsh Mesh 3 to produce conformal 3D tetrahedra sharing exact surface nodes with DAGMC .h5m.");
@@ -353,6 +374,7 @@ void MainWindow::setup_docks() {
   fac_form_->addRow("Max size:", max_mesh_size_);
   fac_form_->setRowVisible(gmsh_algo2d_combo_, settings_.mesher == "gmsh");
   fac_form_->setRowVisible(gmsh_algo3d_combo_, settings_.mesher == "gmsh");
+  fac_form_->setRowVisible(gmsh_threads_sb_, settings_.mesher == "gmsh");
   step_cards_[4]->body_layout()->addLayout(fac_form_);
 
   local_override_lbl_ = new QLabel("0 active override(s) — edit in Inspector", step_cards_[4]);
@@ -383,17 +405,14 @@ void MainWindow::setup_docks() {
   });
   ver_form->addRow("Ray samples:", ray_samples_);
   openmc_particles_ = new QSpinBox(step_cards_[5]);
-  openmc_particles_->setRange(100, 1000000);
-  openmc_particles_->setSingleStep(5000);
-  openmc_particles_->setValue(10000);
+  openmc_particles_->setRange(100, 1000000); openmc_particles_->setSingleStep(5000); openmc_particles_->setValue(10000);
   ver_form->addRow("OpenMC particles:", openmc_particles_);
   auto* btn_ver = new QPushButton("Run Verify (F7)", step_cards_[5]);
   connect(btn_ver, &QPushButton::clicked, this, &MainWindow::on_verify);
   auto* btn_openmc = new QPushButton("Run OpenMC Check (Dummy Mat)", step_cards_[5]);
-  const bool omc_ok = api::is_openmc_validator_available();
-  btn_openmc->setToolTip(
-      omc_ok ? "Run OpenMC DAGMC OBB + stochastic volume + lost-particle validation (auto-assigns dummy materials to unassigned volumes)."
-             : "OpenMC Python env not auto-detected. Install OpenMC in Conda or set MESHX_OPENMC_PYTHON.");
+  btn_openmc->setToolTip(api::is_openmc_validator_available()
+      ? "Run OpenMC DAGMC OBB + stochastic volume + lost-particle validation (auto-assigns dummy materials to unassigned volumes)."
+      : "OpenMC Python env not auto-detected. Install OpenMC in Conda or set MESHX_OPENMC_PYTHON.");
   connect(btn_openmc, &QPushButton::clicked, this, &MainWindow::on_verify_openmc);
   step_cards_[5]->body_layout()->addLayout(ver_form);
   step_cards_[5]->body_layout()->addWidget(btn_ver);
@@ -412,21 +431,19 @@ void MainWindow::setup_docks() {
   connect(btn_rec, &QPushButton::clicked, this, &MainWindow::on_save_recipe);
   connect(btn_py, &QPushButton::clicked, this, &MainWindow::on_export_python);
   exp_row->addWidget(btn_rec); exp_row->addWidget(btn_py);
-  step_cards_[6]->body_layout()->addWidget(btn_exp);
   auto* btn_exp_vol = new QPushButton("Export Volume Mesh", step_cards_[6]);
   btn_exp_vol->setToolTip("Export conformal 3D volume mesh (.msh, volumetric .h5m, or .vtk)");
   connect(btn_exp_vol, &QPushButton::clicked, this, &MainWindow::on_export_volume_mesh);
+  step_cards_[6]->body_layout()->addWidget(btn_exp);
   step_cards_[6]->body_layout()->addWidget(btn_exp_vol);
   step_cards_[6]->body_layout()->addLayout(exp_row);
   lay->addWidget(step_cards_[6]);
-
   lay->addStretch();
   scroll->setWidget(panel);
 
   props_panel_ = new PropertiesPanel(pipe_dock_);
   connect(props_panel_, &PropertiesPanel::volume_rename_requested, this, [this](std::uint32_t vid, const QString& new_name) {
-    if (worker_) return;
-    if (project_.rename_volume(vid, new_name.toStdString())) {
+    if (!worker_ && project_.rename_volume(vid, new_name.toStdString())) {
       mark_dirty(); refresh_snapshot(); refresh_volume_tree(); update_properties_panel(app_state_.selection().volumes);
     }
   });
@@ -444,49 +461,34 @@ void MainWindow::setup_docks() {
     on_settings_changed(pipeline_state_, StepId::Materials);
     mark_dirty(); refresh_snapshot(); refresh_volume_tree(); refresh_viewport_colors(); update_surface_properties(sid);
   });
-  connect(props_panel_, &PropertiesPanel::jump_to_volume_requested, this,
-          [this](std::uint32_t vid) { app_state_.select_volumes({vid}); });
+  connect(props_panel_, &PropertiesPanel::jump_to_volume_requested, this, [this](std::uint32_t vid) { app_state_.select_volumes({vid}); });
   connect(props_panel_, &PropertiesPanel::local_mesh_size_requested, this, [this](const std::vector<std::uint32_t>& ids, double mn, double mx) {
     if (worker_) return;
-    for (std::uint32_t vid : ids) {
-      project_.set_volume_mesh_size(vid, mn, mx);
-      command_dock_->echo_command(QString("meshsize vol %1 %2 %3").arg(vid).arg(mn).arg(mx));
-    }
-    on_settings_changed(pipeline_state_, StepId::Facet); mark_dirty(); refresh_snapshot();
+    for (std::uint32_t vid : ids) { project_.set_volume_mesh_size(vid, mn, mx); command_dock_->echo_command(QString("meshsize vol %1 %2 %3").arg(vid).arg(mn).arg(mx)); }
+    on_settings_changed(pipeline_state_, StepId::Facet); mark_dirty(); refresh_snapshot(); refresh_fem_views();
   });
   connect(props_panel_, &PropertiesPanel::surface_mesh_size_requested, this, [this](std::uint32_t sid, double mn, double mx) {
     execute_command(QString("meshsize surf %1 %2 %3").arg(sid).arg(mn).arg(mx), false);
   });
-
-  auto* right_split = new QSplitter(Qt::Vertical, pipe_dock_);
-  right_split->addWidget(scroll);
-  right_split->addWidget(props_panel_);
-  right_split->setStretchFactor(0, 3);
-  right_split->setStretchFactor(1, 2);
-  pipe_dock_->setWidget(right_split);
+  setup_fem_docks(scroll);
   addDockWidget(Qt::RightDockWidgetArea, pipe_dock_);
 
   // Bottom Dock: COMMAND LINE & DIAGNOSTICS (compact, no bulky top chrome)
   cmd_dock_ = new QDockWidget("COMMAND LINE & DIAGNOSTICS", this);
   cmd_dock_->setObjectName("CommandLineDock");
-  cmd_dock_->setMinimumWidth(180);
-  cmd_dock_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-  auto* empty_cmd_hdr = new QWidget(cmd_dock_);
-  empty_cmd_hdr->setFixedHeight(0);
+  cmd_dock_->setMinimumWidth(180); cmd_dock_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  auto* empty_cmd_hdr = new QWidget(cmd_dock_); empty_cmd_hdr->setFixedHeight(0);
   cmd_dock_->setTitleBarWidget(empty_cmd_hdr);
   command_dock_ = new CommandDockWidget(cmd_dock_);
   connect(command_dock_, &CommandDockWidget::close_requested, cmd_dock_, &QDockWidget::close);
-  connect(command_dock_, &CommandDockWidget::command_requested, this,
-          [this](const QString& cmd) { execute_command(cmd, true); });
+  connect(command_dock_, &CommandDockWidget::command_requested, this, [this](const QString& cmd) { execute_command(cmd, true); });
   connect(command_dock_, &CommandDockWidget::script_requested, this, &MainWindow::enqueue_commands);
-  connect(command_dock_, &CommandDockWidget::python_script_requested, this,
-          [this](const QString& code) { run_python_cad_code(code); });
+  connect(command_dock_, &CommandDockWidget::python_script_requested, this, [this](const QString& code) { run_python_cad_code(code); });
   connect(command_dock_, &CommandDockWidget::error_logged, this, [this] {
     if (cmd_dock_) cmd_dock_->show();
     if (toast_) toast_->show_message("Operation error — check Console / Problems", true);
   });
-  connect(command_dock_, &CommandDockWidget::diagnostic_activated, this,
-          [this](std::uint32_t, Vec3 location) { viewport_->focus_point(location); });
+  connect(command_dock_, &CommandDockWidget::diagnostic_activated, this, [this](std::uint32_t, Vec3 location) { viewport_->focus_point(location); });
   cmd_dock_->setWidget(command_dock_);
   addDockWidget(Qt::BottomDockWidgetArea, cmd_dock_);
   setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);

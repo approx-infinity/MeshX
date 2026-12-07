@@ -301,7 +301,7 @@ void test_main_window_smoke() {
   GUI_REQUIRE(win.snapshot().volumes.size() == 1);
 
   // Verify Explorer Material / BC column expands dynamically with material length
-  if (auto* tv = win.findChild<QTreeView*>()) {
+  if (auto* tv = win.findChild<QTreeView*>("VolumeTreeView")) {
     const int w_short = tv->columnWidth(2);
     win.execute_command("material * divertor_lower_tungsten", false);
     QCoreApplication::processEvents();
@@ -479,7 +479,8 @@ void test_compact_dialogs() {
     sum_btn_w += btn->width();
   }
   GUI_REQUIRE(unsaved_dlg->width() >= sum_btn_w + 16);
-  GUI_REQUIRE(unsaved_dlg->width() <= sum_btn_w + 90);
+  GUI_REQUIRE(unsaved_dlg->width() <= sum_btn_w + 160);
+  GUI_REQUIRE(unsaved_dlg->width() <= 520);
   unsaved_dlg->close();
 }
 

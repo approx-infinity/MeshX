@@ -21,6 +21,7 @@ struct GmshSurfaceEntity {
   int phys_tag = 0;
   BBox bbox;
   std::vector<std::array<std::uint32_t, 3>> tris;
+  std::vector<std::array<std::uint32_t, 6>> tri6;
 };
 
 struct GmshVolumeEntity {
@@ -29,6 +30,7 @@ struct GmshVolumeEntity {
   BBox bbox;
   std::vector<int> surface_tags;  // Unsigned Gmsh surface entity tags
   std::vector<std::array<std::uint32_t, 4>> tets;
+  std::vector<std::array<std::uint32_t, 10>> tet10;
 };
 
 struct GmshMshData {
@@ -43,6 +45,16 @@ struct GmshMshData {
 std::string find_gmsh_executable();
 bool is_gmsh_available();
 
+struct GmshSizingPlan {
+  double global_min = 0.0;
+  double global_max = 0.0;
+  bool has_ultra_thin = false;
+  std::unordered_map<std::uint32_t, double> thin_volume_max;
+};
+
+// Compute effective Gmsh global bounds and thin-shell per-volume caps (shared with auto-refine).
+GmshSizingPlan plan_gmsh_sizing(const geom::Model& model, const FacetingSpec& spec);
+
 // Build a deterministic .geo driver for an exported OpenCASCADE .brep file.
 std::string build_gmsh_geo_script(const std::string& brep_filename,
                                   const std::string& msh_filename,
@@ -55,7 +67,7 @@ Result<GmshMshData> parse_gmsh_msh4(std::string_view msh_path);
 
 // Map parsed Gmsh entities back onto geom::Model persistent volumes/surfaces.
 Result<FacetModel> build_facet_model_from_gmsh_msh(const geom::Model& model,
-                                                   const GmshMshData& msh);
+                                                   GmshMshData msh);
 
 // Run Gmsh CLI subprocess on an OpenCASCADE B-Rep compound.
 Result<FacetModel> facet_gmsh_subprocess(const geom::Model& model,

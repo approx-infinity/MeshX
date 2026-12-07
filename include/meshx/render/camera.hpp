@@ -31,7 +31,7 @@ class OrbitCamera {
  private:
   Vec3 target_{0.0, 0.0, 0.0};
   float distance_ = 20.0f;
-  float yaw_rad_ = 0.785398f;    // 45 deg
+  float yaw_rad_ = -0.785398f;   // -45 deg (Front -Y / Right +X / Top +Z)
   float pitch_rad_ = 0.523599f;  // 30 deg
   float fov_deg_ = 45.0f;
   bool orthographic_ = false;

@@ -2,6 +2,7 @@
 #include "meshx/gui/main_window.hpp"
 
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -35,7 +36,9 @@ void MainWindow::open_python_cad_file(const QString& path,
   const QString py_hint = app_cfg.value("pythonCadExecutable").toString().trimmed();
   const QString unit = !source_unit.isEmpty()
                            ? source_unit
-                           : app_cfg.value("pythonCadSourceUnit", "cm").toString();
+                           : (!settings_.source_unit.empty()
+                                  ? QString::fromStdString(settings_.source_unit)
+                                  : app_cfg.value("pythonCadSourceUnit", "cm").toString());
 
   if (track_recent) {
     last_import_path_ = path;
@@ -112,6 +115,61 @@ void MainWindow::run_python_cad_code(const QString& code, const QString& source_
   open_python_cad_file(tmp_path, QString(), source_unit, /*track_recent=*/false);
 }
 
+void MainWindow::setup_import_unit_controls(QVBoxLayout* body) {
+  auto* uform = new QFormLayout();
+  uform->setSpacing(4);
+  import_unit_cb_ = new QComboBox(step_cards_[0]);
+  import_unit_cb_->addItem("Auto (from file)", "");
+  import_unit_cb_->addItem("cm (1:1 — Paramak / DAGMC)", "cm");
+  import_unit_cb_->addItem("mm (×0.1 → cm)", "mm");
+  import_unit_cb_->addItem("m (×100 → cm)", "m");
+  import_unit_cb_->addItem("in (×2.54 → cm)", "in");
+  import_unit_cb_->addItem("ft (×30.48 → cm)", "ft");
+  connect(import_unit_cb_, &QComboBox::currentIndexChanged, this, [this] {
+    set_import_source_unit(import_unit_cb_->currentData().toString());
+  });
+  uform->addRow("Source Unit:", import_unit_cb_);
+  import_unit_lbl_ = new QLabel("File unit: — (working: cm)", step_cards_[0]);
+  import_unit_lbl_->setProperty("role", "muted");
+  body->addLayout(uform);
+  body->addWidget(import_unit_lbl_);
+}
+
+void MainWindow::set_import_source_unit(const QString& unit) {
+  const std::string next = unit.trimmed().toStdString();
+  if (settings_.source_unit == next) return;
+  settings_.source_unit = next;
+  sync_import_unit_ui();
+  if (!last_import_path_.isEmpty() && !worker_) {
+    command_dock_->log_info(
+        QString("Reloading %1 with source unit: %2")
+            .arg(QFileInfo(last_import_path_).fileName(), unit.isEmpty() ? "Auto" : unit));
+    open_cad_file(last_import_path_, unit);
+  }
+}
+
+void MainWindow::sync_import_unit_ui() {
+  const QString ov = QString::fromStdString(settings_.source_unit);
+  const QString det = QString::fromStdString(snapshot_.source_unit_name);
+  const bool loaded = snapshot_.has_geometry || snapshot_.has_facets;
+  if (import_unit_cb_) {
+    const int idx = import_unit_cb_->findData(ov);
+    if (idx >= 0 && import_unit_cb_->currentIndex() != idx) {
+      import_unit_cb_->blockSignals(true);
+      import_unit_cb_->setCurrentIndex(idx);
+      import_unit_cb_->blockSignals(false);
+    }
+  }
+  if (import_unit_lbl_) {
+    import_unit_lbl_->setText(
+        loaded ? QString("File unit: %1 → cm (×%2)").arg(det).arg(snapshot_.unit_scale, 0, 'g', 4)
+               : QString("File unit: — (working: cm)"));
+  }
+  if (fem_pipeline_) {
+    fem_pipeline_->set_unit_status(ov, det, snapshot_.unit_scale, loaded);
+  }
+}
+
 void MainWindow::on_preferences() {
   QDialog dlg(this);
   dlg.setWindowTitle("MeshX — Preferences");
@@ -139,6 +197,28 @@ void MainWindow::on_preferences() {
   grid_cb->setChecked(act_grid_ ? act_grid_->isChecked() : false);
   auto* ortho_cb = new QCheckBox("Use orthographic projection", vp);
   ortho_cb->setChecked(act_ortho_ ? act_ortho_->isChecked() : false);
+  auto* bg_row = new QHBoxLayout();
+  auto* bg_cb = new QComboBox(vp);
+  bg_cb->addItem("Follow Theme (Auto)", static_cast<int>(ViewportBgPreset::Auto));
+  for (const auto& p : viewport_bg_presets()) {
+    bg_cb->addItem(p.label, static_cast<int>(p.preset));
+  }
+  bg_cb->addItem("Custom Color...", static_cast<int>(ViewportBgPreset::Custom));
+  const int bidx = bg_cb->findData(static_cast<int>(viewport_->bg_preset()));
+  if (bidx >= 0) bg_cb->setCurrentIndex(bidx);
+  QColor picked_bg = viewport_->custom_bg_color();
+  auto* bg_pick_btn = new QPushButton("Pick...", vp);
+  bg_pick_btn->setEnabled(viewport_->bg_preset() == ViewportBgPreset::Custom);
+  connect(bg_cb, qOverload<int>(&QComboBox::currentIndexChanged), &dlg, [&](int idx) {
+    bg_pick_btn->setEnabled(bg_cb->itemData(idx).toInt() == static_cast<int>(ViewportBgPreset::Custom));
+  });
+  connect(bg_pick_btn, &QPushButton::clicked, &dlg, [&] {
+    const QColor c = QColorDialog::getColor(picked_bg, &dlg, "Viewport Background Color");
+    if (c.isValid()) picked_bg = c;
+  });
+  bg_row->addWidget(bg_cb, 1);
+  bg_row->addWidget(bg_pick_btn);
+  vf->addRow("Background:", bg_row);
   vf->addRow(grid_cb);
   vf->addRow(ortho_cb);
   tabs->addTab(vp, "Viewport");
@@ -249,6 +329,7 @@ void MainWindow::on_preferences() {
 
   if (dlg.exec() == QDialog::Accepted) {
     apply_theme(theme_cb->currentIndex() == 1 ? ThemeMode::Dark : ThemeMode::Light);
+    apply_viewport_bg(static_cast<ViewportBgPreset>(bg_cb->currentData().toInt()), picked_bg);
     viewport_->set_show_grid(grid_cb->isChecked());
     viewport_->set_orthographic(ortho_cb->isChecked());
     settings_.deflection = defl_sb->value();

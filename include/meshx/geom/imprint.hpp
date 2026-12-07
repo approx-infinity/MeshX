@@ -19,6 +19,11 @@ enum class OverlapPolicy {
   Split,     // General fuse keeps common region as its own volume
 };
 
+enum class InterfaceMode {
+  Conformal,     // Merge touching faces into shared 2-volume surfaces (default)
+  SplitContact,  // Keep separate paired surfaces at contacts for FEM contact pairs
+};
+
 struct OverlapIssue {
   VolumeId vol_a;
   VolumeId vol_b;
@@ -33,9 +38,17 @@ struct GapIssue {
   double distance = 0.0;
 };
 
+struct ContactPair {
+  SurfaceId surf_a;
+  SurfaceId surf_b;
+  VolumeId vol_a;
+  VolumeId vol_b;
+};
+
 struct ImprintOptions {
   double fuzzy = 0.0;  // <= 0 uses model.tolerances().fuzzy
   OverlapPolicy overlaps = OverlapPolicy::Error;
+  InterfaceMode interfaces = InterfaceMode::Conformal;
   double gap_tol = 1e-4;  // Flag exterior faces closer than this after fuse
   bool parallel = true;
   ProgressSink progress;
@@ -50,6 +63,7 @@ struct ImprintReport {
   double fuzzy_used = 0.0;
   std::vector<OverlapIssue> overlaps;
   std::vector<GapIssue> near_miss_gaps;
+  std::vector<ContactPair> contact_pairs;
 };
 
 // Independent BVH-pruned overlap detection between all volume pairs.

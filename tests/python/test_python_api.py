@@ -45,7 +45,19 @@ def test_end_to_end():
         meshx.retag(h5m_v1, h5m_v2, "vacuum", "steel")
         rep3 = meshx.verify_h5m(h5m_v2, ray_samples=500)
         assert rep3.passed and rep3.watertight
-        print("Phase 10 Python API test PASSED!")
+
+        # Verify Python FEM setup + Exodus export + re-import bindings
+        exo_path = tmp_dir / "cube.exo"
+        vtu_path = tmp_dir / "cube.vtu"
+        p.set_volume_block([1], 10, "cube_block")
+        p.set_volume_mesh_size(1, 0.2, 1.0)
+        p.create_sideset([1], sideset_id=5, name="bc_outer", bc_type="Neumann")
+        p.create_nodeset([0, 1], nodeset_id=7, name="pin_nodes")
+        p.export_exodus(exo_path, vtu_path=vtu_path)
+        assert exo_path.exists() and vtu_path.exists()
+        p_exo = meshx.Project(units="cm").import_cad(exo_path)
+        assert len(p_exo.volumes) == 1 and p_exo.volumes[0].name == "cube_block"
+        print("Phase 10 + Phase F4 Python API test PASSED!")
 
 
 def test_cad_extract_and_unit_scaling():
@@ -97,6 +109,10 @@ def test_cad_extract_and_unit_scaling():
 
         def Solids(self):
             return [self]
+
+        def solids(self):
+            # Newer CadQuery Compound/Shape exposes .solids() which must NOT route to build123d
+            raise AssertionError("CadQuery shape should use Solids(), not solids()")
 
         def moved(self, loc):
             return self
@@ -226,6 +242,53 @@ def test_cad_extract_and_unit_scaling():
     print("cad_extract & Paramak/CadQuery tests PASSED!")
 
 
+def test_volume_rename_and_material_mapping():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        off_path = tmp_dir / "two_boxes.off"
+        # Two disjoint axis-aligned cubes in one OFF mesh -> 2 volumes (ids 1, 2)
+        off_path.write_text(
+            "OFF\n16 12 0\n"
+            "0 0 0\n1 0 0\n1 1 0\n0 1 0\n"
+            "0 0 1\n1 0 1\n1 1 1\n0 1 1\n"
+            "5 0 0\n6 0 0\n6 1 0\n5 1 0\n"
+            "5 0 1\n6 0 1\n6 1 1\n5 1 1\n"
+            "4 0 3 2 1\n4 4 5 6 7\n4 0 1 5 4\n"
+            "4 2 3 7 6\n4 0 4 7 3\n4 1 2 6 5\n"
+            "4 8 11 10 9\n4 12 13 14 15\n4 8 9 13 12\n"
+            "4 10 11 15 14\n4 8 12 15 11\n4 9 10 14 13\n",
+            encoding="utf-8",
+        )
+
+        p = meshx.Project(units="cm").import_cad(off_path)
+        assert len(p.volumes) == 2
+
+        # Rename using ID mapping
+        assert p.rename_volumes({1: "first_wall", 2: "blanket"}) == 2
+        assert [v.name for v in p.volumes] == ["first_wall", "blanket"]
+
+        # Rename using current volume name (single & mapping)
+        assert p.rename_volume("first_wall", "fw")
+        assert p.rename_volumes({"fw": "inner_wall", "blanket": "outer_blanket"}) == 2
+        assert [v.name for v in p.volumes] == ["inner_wall", "outer_blanket"]
+
+        # Assign materials using mixed ID and volume name mapping
+        assert p.assign_materials({1: "tungsten", "outer_blanket": "Li4SiO4"}) == 2
+        assert [v.material for v in p.volumes] == ["tungsten", "Li4SiO4"]
+
+        # Single name/ID & ordered sequence assignment
+        assert p.assign_material("inner_wall", "eurofer") == 1
+        assert p.volumes[0].material == "eurofer"
+        assert p.assign_materials(["copper", "steel"]) == 2
+        assert [v.material for v in p.volumes] == ["copper", "steel"]
+
+        # Delete volume by name
+        assert p.delete_volumes("outer_blanket") == 1
+        assert [v.name for v in p.volumes] == ["inner_wall"]
+        print("Volume rename & material mapping tests PASSED!")
+
+
 if __name__ == "__main__":
     test_end_to_end()
     test_cad_extract_and_unit_scaling()
+    test_volume_rename_and_material_mapping()

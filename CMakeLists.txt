@@ -10,12 +10,17 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(MESHX_WITH_GUI    "Build Qt6 desktop GUI"            OFF)
 option(MESHX_WITH_PYTHON "Build Python bindings (nanobind)" OFF)
 option(MESHX_WITH_MOAB   "Enable optional MOAB H5M backend" OFF)
+option(MESHX_WITH_EXODUS "Enable system NetCDF Exodus II I/O when available" ON)
 option(MESHX_BUILD_TESTS "Build unit and integration tests" ON)
 
 # Required core external dependencies (verified via CONFIG/Find modules)
 find_package(OpenCASCADE CONFIG REQUIRED)
 find_package(HDF5 REQUIRED COMPONENTS C)
 find_package(nlohmann_json QUIET)
+if(MESHX_WITH_EXODUS)
+  find_path(NETCDF_INCLUDE_DIR NAMES netcdf.h)
+  find_library(NETCDF_LIBRARY NAMES netcdf)
+endif()
 
 # Workaround for Debian/Ubuntu OCCT packages that list optional dev libs
 # (libtbb.so, fontconfig) in INTERFACE_LINK_LIBRARIES when only runtime libs exist.
@@ -58,6 +63,15 @@ target_include_directories(meshx_core PUBLIC
 )
 target_link_libraries(meshx_core PRIVATE meshx_warnings)
 
+set(MESHX_OCCT_DE_LIBS "")
+foreach(_de_tgt IN ITEMS
+    TKXSBase TKDESTEP TKDEIGES
+    TKSTEPBase TKSTEPAttr TKSTEP209 TKSTEP TKXDESTEP TKIGES TKXDEIGES)
+  if(TARGET ${_de_tgt})
+    list(APPEND MESHX_OCCT_DE_LIBS ${_de_tgt})
+  endif()
+endforeach()
+
 # OCCT-first geometry model, import, healing, imprint, queries, and persistence
 add_library(meshx_geom STATIC
   src/geom/model.cpp
@@ -73,8 +87,7 @@ target_link_libraries(meshx_geom
   PUBLIC meshx::core
   PRIVATE
     TKernel TKMath TKBRep TKG2d TKG3d TKGeomBase TKGeomAlgo TKTopAlgo TKBO TKBool TKShHealing
-    TKCDF TKLCAF TKCAF TKXCAF TKXSBase TKSTEPBase TKSTEPAttr TKSTEP209 TKSTEP
-    TKXDESTEP TKIGES TKXDEIGES
+    TKCDF TKLCAF TKCAF TKXCAF ${MESHX_OCCT_DE_LIBS}
     meshx_warnings
 )
 
@@ -83,6 +96,7 @@ add_library(meshx_facet STATIC
   src/facet/faceted_model.cpp
   src/facet/shared_edge_facet.cpp
   src/facet/gmsh_facet.cpp
+  src/facet/gmsh_sizing.cpp
   src/facet/gmsh_msh_io.cpp
   src/facet/facet_import.cpp
   src/facet/faceting.cpp
@@ -94,13 +108,14 @@ target_link_libraries(meshx_facet
   PRIVATE TKernel TKMath TKBRep TKG2d TKG3d TKGeomBase TKTopAlgo TKMesh meshx_warnings
 )
 
-# DAGMC data model, materials/BCs/graveyard, H5M reader/writer, companion I/O
+# DAGMC data model, materials/BCs/graveyard, H5M + companion I/O
 add_library(meshx_dagmc STATIC
   src/dagmc/dagmc_model.cpp
   src/dagmc/materials.cpp
   src/dagmc/h5m_writer.cpp
   src/dagmc/h5m_reader.cpp
   src/dagmc/companion_io.cpp
+  src/dagmc/companion_vtu.cpp
 )
 add_library(meshx::dagmc ALIAS meshx_dagmc)
 target_link_libraries(meshx_dagmc
@@ -108,9 +123,31 @@ target_link_libraries(meshx_dagmc
   PRIVATE TKernel TKMath TKBRep TKG3d TKGeomBase HDF5::HDF5 meshx_warnings
 )
 
+# FEM 3D tet optimization, conformal auto-refinement, and Exodus II I/O
+add_library(meshx_fem STATIC
+  src/fem/tet_optimize.cpp
+  src/fem/fem_refine.cpp
+  src/fem/exodus_cdf.cpp
+  src/fem/exodus_netcdf.cpp
+  src/fem/exodus_io.cpp
+  src/fem/exodus_reader.cpp
+)
+add_library(meshx::fem ALIAS meshx_fem)
+target_link_libraries(meshx_fem
+  PUBLIC meshx::dagmc
+  PRIVATE TKernel TKMath meshx_warnings
+)
+if(MESHX_WITH_EXODUS AND NETCDF_INCLUDE_DIR AND NETCDF_LIBRARY)
+  target_include_directories(meshx_fem SYSTEM PRIVATE ${NETCDF_INCLUDE_DIR})
+  target_link_libraries(meshx_fem PRIVATE ${NETCDF_LIBRARY})
+  target_compile_definitions(meshx_fem PUBLIC MESHX_HAS_NETCDF=1)
+endif()
+
 # Verification & reporting (watertight, orientation, ray-parity, overlaps, OpenMC)
 add_library(meshx_verify STATIC
   src/verify/verify.cpp
+  src/verify/fem_verify.cpp
+  src/verify/fem_verify_report.cpp
   src/verify/openmc_verify.cpp
 )
 add_library(meshx::verify ALIAS meshx_verify)
@@ -123,18 +160,21 @@ target_link_libraries(meshx_verify
 add_library(meshx_api STATIC
   src/api/inspect.cpp
   src/api/project.cpp
+  src/api/project_edit.cpp
+  src/api/project_fem.cpp
+  src/api/project_fem_refine.cpp
   src/api/python_cad.cpp
   src/api/python_cad_script.cpp
   src/api/recipe.cpp
 )
 add_library(meshx::api ALIAS meshx_api)
 set_target_properties(meshx_api PROPERTIES POSITION_INDEPENDENT_CODE ON)
-set_target_properties(meshx_core meshx_geom meshx_facet meshx_dagmc meshx_verify
+set_target_properties(meshx_core meshx_geom meshx_facet meshx_dagmc meshx_fem meshx_verify
   PROPERTIES POSITION_INDEPENDENT_CODE ON
 )
 target_link_libraries(meshx_api
   PUBLIC meshx::core
-  PRIVATE meshx::verify meshx_warnings
+  PRIVATE meshx::verify meshx::fem meshx_warnings
 )
 
 # ABI-stable C shared library for Python (and any FFI)
@@ -178,6 +218,9 @@ if(MESHX_WITH_GUI)
     include/meshx/gui/project_tree_model.hpp
     include/meshx/gui/collapsible_card.hpp
     include/meshx/gui/diagnostics_panel.hpp
+    include/meshx/gui/fem_explorer_panel.hpp
+    include/meshx/gui/fem_local_region_widget.hpp
+    include/meshx/gui/fem_pipeline_panel.hpp
     include/meshx/gui/materials_panel.hpp
     include/meshx/gui/properties_panel.hpp
     include/meshx/gui/command_dock.hpp
@@ -199,12 +242,23 @@ if(MESHX_WITH_GUI)
     src/gui/command_exec.cpp
     src/gui/viewport_hud.cpp
     src/gui/viewport_overlay.cpp
+    src/gui/viewport_viewcube.cpp
     src/gui/viewport_scene.cpp
+    src/gui/viewport_scene_fem.cpp
+    src/gui/viewport_region.cpp
+    src/gui/viewport_region_gl.cpp
     src/gui/viewport_input.cpp
     src/gui/viewport_widget.cpp
+    src/gui/fem_explorer_panel.cpp
+    src/gui/fem_local_region_widget.cpp
+    src/gui/fem_pipeline_panel.cpp
+    src/gui/fem_pipeline_panel_local.cpp
     src/gui/main_window_menus.cpp
     src/gui/main_window_docks.cpp
+    src/gui/main_window_edit.cpp
     src/gui/main_window_export.cpp
+    src/gui/main_window_workbench.cpp
+    src/gui/main_window_regions.cpp
     src/gui/python_cad_ui.cpp
     src/gui/main_window.cpp
   )
@@ -227,37 +281,48 @@ if(MESHX_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
-# Benchmark binary (Phase 12.4)
-add_executable(bench_pipeline benchmarks/bench_pipeline.cpp)
-target_link_libraries(bench_pipeline
-  PRIVATE meshx::verify TKPrim TKBRep TKMath TKernel meshx_warnings
-)
-
-# Install rules & native Ubuntu .deb packaging via CPack (ADR-4)
-include(GNUInstallDirs)
-install(TARGETS meshx meshx_c
-  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-)
-if(MESHX_WITH_GUI)
-  install(TARGETS meshx-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-  install(FILES packaging/deb/meshx.desktop
-    DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
-  )
-  install(FILES resources/icons/meshx.svg
-    DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
+if(NOT SKBUILD)
+  # Benchmark binary (Phase 12.4)
+  add_executable(bench_pipeline benchmarks/bench_pipeline.cpp)
+  target_link_libraries(bench_pipeline
+    PRIVATE meshx::verify TKPrim TKBRep TKMath TKernel meshx_warnings
   )
 endif()
-install(DIRECTORY python/meshx
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/python3/dist-packages
-)
 
-set(CPACK_PACKAGE_NAME "meshx")
-set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
-set(CPACK_PACKAGE_CONTACT "approx-infinity")
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Convert CAD geometry into watertight DAGMC .h5m models")
-set(CPACK_GENERATOR "DEB")
-set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "gmsh")
-set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
-include(CPack)
+# Install rules & native Ubuntu .deb packaging via CPack (ADR-4)
+if(SKBUILD)
+  install(TARGETS meshx_c
+    LIBRARY DESTINATION meshx
+  )
+  install(TARGETS meshx
+    RUNTIME DESTINATION ${SKBUILD_SCRIPTS_DIR}
+  )
+else()
+  include(GNUInstallDirs)
+  install(TARGETS meshx meshx_c
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  )
+  if(MESHX_WITH_GUI)
+    install(TARGETS meshx-gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES packaging/deb/meshx.desktop
+      DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
+    )
+    install(FILES resources/icons/meshx.svg
+      DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
+    )
+  endif()
+  install(DIRECTORY python/meshx
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/python3/dist-packages
+  )
+
+  set(CPACK_PACKAGE_NAME "meshx")
+  set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+  set(CPACK_PACKAGE_CONTACT "approx-infinity")
+  set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Convert CAD geometry into watertight DAGMC .h5m and FEM Exodus II .exo meshes")
+  set(CPACK_GENERATOR "DEB")
+  set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+  set(CPACK_DEBIAN_PACKAGE_DEPENDS "gmsh")
+  set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+  include(CPack)
+endif()

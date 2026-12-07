@@ -13,6 +13,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "meshx/api/c_api.h"
 #include "meshx/api/project.hpp"
 #include "meshx/api/python_cad.hpp"
 
@@ -200,4 +201,168 @@ MESHX_TEST("Python CAD script import (Paramak/CadQuery bridge, units, materials,
   MESHX_CHECK(v.value().watertight);
 
   fs::remove_all(work);
+}
+
+MESHX_TEST("Phase F4: Project FEM workflow, recipe, C ABI, and Exodus re-import") {
+  if (!is_gmsh_backend_available()) return;
+
+  namespace fs = std::filesystem;
+  const fs::path tmp = fs::temp_directory_path();
+  const fs::path brep_p = tmp / "meshx_f4_two_box.brep";
+  const fs::path exo_p = tmp / "meshx_f4_out.exo";
+  const fs::path msh_p = tmp / "meshx_f4_out.msh";
+  const fs::path vtu_p = tmp / "meshx_f4_out.vtu";
+  const fs::path rep_p = tmp / "meshx_f4_report.json";
+  const fs::path rec_p = tmp / "meshx_f4_recipe.yaml";
+
+  {
+    TopoDS_Shape s1 = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 4, 4, 4).Shape();
+    TopoDS_Shape s2 = BRepPrimAPI_MakeBox(gp_Pnt(4, 0, 0), 4, 4, 4).Shape();
+    BRep_Builder b;
+    TopoDS_Compound comp;
+    b.MakeCompound(comp);
+    b.Add(comp, s1);
+    b.Add(comp, s2);
+    BRepTools::Write(comp, brep_p.string().c_str());
+  }
+
+  Project p;
+  MESHX_REQUIRE(p.import_cad(brep_p.string()).is_ok());
+  MESHX_REQUIRE(p.imprint().is_ok());
+  MESHX_CHECK(p.set_volume_block({1}, 10, "fuel_block") == 1);
+  MESHX_CHECK(p.set_volume_block({2}, 20, "coolant_block") == 1);
+  const std::uint32_t ss_id =
+      p.create_sideset_by_plane({0, 0, 0}, {0, 0, 1}, 101, "z0_fixed", "Dirichlet", 1e-4);
+  MESHX_CHECK(ss_id == 101);
+  p.set_volume_mesh_size(1, 0.2, 1.5);
+
+  FemMeshSpec spec;
+  spec.mesher = "gmsh";
+  spec.max_mesh_size = 1.8;
+  MESHX_REQUIRE(p.generate_fem_mesh(spec).is_ok());
+  MESHX_CHECK(p.tetrahedra_count() > 10);
+
+  const auto surfs = p.surfaces();
+  std::uint32_t ns_surf = surfs.empty() ? 1 : surfs.front().id;
+  MESHX_CHECK(p.create_nodeset_by_surfaces({ns_surf}, 201, "fixed_nodes") == 201);
+
+  auto q = p.verify_fem(0.10);
+  MESHX_REQUIRE(q.is_ok());
+  MESHX_CHECK(q.value().passed);
+  MESHX_CHECK(q.value().conformal_boundary);
+  MESHX_CHECK(q.value().total_blocks == 2);
+  MESHX_CHECK(q.value().min_scaled_jacobian > 0.10);
+
+  const MeshBuffer buf = p.mesh_buffer();
+  MESHX_CHECK(buf.tets.size() == q.value().total_tets);
+  MESHX_CHECK(buf.tet_scaled_jacobians.size() == q.value().total_tets);
+
+  MESHX_REQUIRE(p.export_fem(exo_p.string(), msh_p.string(), vtu_p.string(), rep_p.string()).is_ok());
+  MESHX_CHECK(fs::exists(exo_p));
+  MESHX_CHECK(fs::exists(msh_p));
+  MESHX_CHECK(fs::exists(vtu_p));
+  MESHX_CHECK(fs::exists(rep_p));
+
+  // Verify Project::import_cad imports Exodus II cleanly
+  Project reloaded;
+  MESHX_REQUIRE(reloaded.import_cad(exo_p.string()).is_ok());
+  MESHX_CHECK(reloaded.volumes().size() == 2);
+  MESHX_CHECK(reloaded.tetrahedra_count() == q.value().total_tets);
+
+  // Verify Recipe YAML FEM round-trip
+  Recipe r;
+  r.workbench = "fem";
+  r.mesher = "gmsh";
+  r.input_file = brep_p.string();
+  r.max_mesh_size = 2.0;
+  r.output_exo = exo_p.string();
+  MESHX_REQUIRE(save_recipe_file(r, rec_p.string()).is_ok());
+  auto loaded_rec = load_recipe_file(rec_p.string());
+  MESHX_REQUIRE(loaded_rec.is_ok());
+  MESHX_CHECK(loaded_rec.value().workbench == "fem");
+  auto rres = run_recipe(loaded_rec.value());
+  MESHX_REQUIRE(rres.is_ok());
+  MESHX_CHECK(rres.value().passed);
+
+  // Verify C ABI FEM symbols directly
+  meshx_project* cp = meshx_project_new("cm");
+  MESHX_REQUIRE(cp != nullptr);
+  MESHX_REQUIRE(meshx_import_cad(cp, brep_p.string().c_str()) == 0);
+  MESHX_REQUIRE(meshx_imprint(cp, 0.0, "error") == 0);
+  const std::uint32_t bid_vols[1] = {1};
+  MESHX_CHECK(meshx_set_volume_block(cp, bid_vols, 1, 5, "c_block") == 1);
+  MESHX_REQUIRE(meshx_generate_fem_mesh(cp, 2.0, 0.0, 1, "gmsh", 1, 1.0) == 0);
+  meshx_fem_verify_result fres{};
+  MESHX_REQUIRE(meshx_verify_fem(cp, 0.10, &fres) == 0);
+  MESHX_CHECK(fres.passed == 1);
+  MESHX_CHECK(fres.total_tets > 5);
+  MESHX_REQUIRE(meshx_export_exodus(cp, exo_p.string().c_str(), nullptr, nullptr, nullptr) == 0);
+  meshx_project_free(cp);
+
+  fs::remove(brep_p);
+  fs::remove(exo_p);
+  fs::remove(msh_p);
+  fs::remove(vtu_p);
+  fs::remove(rep_p);
+  fs::remove(rec_p);
+}
+
+MESHX_TEST("Project delete_volumes on CAD and conformal mesh with checkpoint undo") {
+  if (!is_gmsh_backend_available()) return;
+
+  namespace fs = std::filesystem;
+  const fs::path brep_p = fs::temp_directory_path() / "meshx_del_two_box.brep";
+  {
+    TopoDS_Shape s1 = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 3, 3, 3).Shape();
+    TopoDS_Shape s2 = BRepPrimAPI_MakeBox(gp_Pnt(3, 0, 0), 3, 3, 3).Shape();
+    BRep_Builder b;
+    TopoDS_Compound comp;
+    b.MakeCompound(comp);
+    b.Add(comp, s1);
+    b.Add(comp, s2);
+    BRepTools::Write(comp, brep_p.string().c_str());
+  }
+
+  Project p;
+  MESHX_REQUIRE(p.import_cad(brep_p.string()).is_ok());
+  MESHX_REQUIRE(p.imprint().is_ok());
+  MESHX_REQUIRE(p.assign_material({1}, "copper") == 1);
+  MESHX_REQUIRE(p.assign_material({2}, "steel") == 1);
+  p.set_volume_mesh_size(1, 0.2, 1.5);
+  p.set_volume_mesh_size(2, 0.2, 1.5);
+  MESHX_CHECK(p.set_volume_block({1}, 11, "b1") == 1);
+  MESHX_CHECK(p.set_volume_block({2}, 22, "b2") == 1);
+
+  FemMeshSpec spec;
+  spec.mesher = "gmsh";
+  spec.max_mesh_size = 1.5;
+  MESHX_REQUIRE(p.generate_fem_mesh(spec).is_ok());
+  const std::size_t tets_both = p.tetrahedra_count();
+  MESHX_REQUIRE(tets_both > 10);
+
+  const auto cp = p.capture_checkpoint();
+  MESHX_CHECK(p.delete_volumes({1}) == 1);
+  MESHX_REQUIRE(p.volumes().size() == 1);
+  MESHX_CHECK(p.volumes()[0].id == 2);
+  MESHX_CHECK(p.volumes()[0].material == "steel");
+  MESHX_CHECK(p.volume_mesh_sizes().count(1) == 0);
+  MESHX_CHECK(p.volume_mesh_sizes().count(2) == 1);
+  MESHX_CHECK(p.tetrahedra_count() > 0);
+  MESHX_CHECK(p.tetrahedra_count() < tets_both);
+
+  auto q = p.verify_fem(0.05);
+  MESHX_REQUIRE(q.is_ok());
+  MESHX_CHECK(q.value().conformal_boundary);
+  MESHX_CHECK(q.value().total_blocks == 1);
+
+  MESHX_REQUIRE(p.restore_checkpoint(cp));
+  MESHX_CHECK(p.volumes().size() == 2);
+  MESHX_CHECK(p.tetrahedra_count() == tets_both);
+
+  MESHX_CHECK(p.delete_volumes({1, 2}) == 2);
+  MESHX_CHECK(p.volumes().empty());
+  MESHX_CHECK(!p.has_geometry());
+  MESHX_CHECK(!p.has_facets());
+
+  fs::remove(brep_p);
 }

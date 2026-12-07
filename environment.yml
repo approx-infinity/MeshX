@@ -9,6 +9,7 @@ dependencies:
   - cxx-compiler
   - occt
   - hdf5
+  - libnetcdf
   - catch2>=3
   - nlohmann_json
   - nanobind

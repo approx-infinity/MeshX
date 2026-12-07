@@ -344,4 +344,36 @@ const SurfaceInfo* Model::find_surface(SurfaceId id) const {
   return it != surf_index_.end() ? &surfaces_[it->second] : nullptr;
 }
 
+std::size_t Model::remove_volumes(const std::vector<VolumeId>& ids) {
+  std::unordered_set<std::uint32_t> drop;
+  for (VolumeId id : ids) {
+    if (id.valid()) drop.insert(id.value);
+  }
+  if (drop.empty()) return 0;
+
+  BRep_Builder builder;
+  TopoDS_Compound comp;
+  builder.MakeCompound(comp);
+
+  std::vector<VolumeInfo> kept;
+  kept.reserve(volumes_.size());
+  std::size_t removed = 0;
+  for (const VolumeInfo& v : volumes_) {
+    if (drop.count(v.id.value) != 0) {
+      ++removed;
+      continue;
+    }
+    const TopoDS_Shape s = solid_shape(v.id);
+    if (!s.IsNull()) {
+      builder.Add(comp, s);
+      kept.push_back(v);
+    }
+  }
+  if (removed == 0) return 0;
+
+  compound_ = comp;
+  rebuild_tables(kept);
+  return removed;
+}
+
 }  // namespace meshx::geom

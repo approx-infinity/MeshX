@@ -176,3 +176,31 @@ MESHX_TEST("Phase 2.5 & 2.6: Project persistence round-trip and progress bridge"
   MESHX_CHECK(bridge->UserBreak());
   (void)got_cb;
 }
+
+MESHX_TEST("geom::Model remove_volumes preserves surviving IDs and clears when empty") {
+  BRep_Builder b;
+  TopoDS_Compound comp;
+  b.MakeCompound(comp);
+  b.Add(comp, BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 2.0, 2.0, 2.0).Shape());
+  b.Add(comp, BRepPrimAPI_MakeBox(gp_Pnt(5, 0, 0), 3.0, 2.0, 2.0).Shape());
+
+  Model model;
+  MESHX_REQUIRE(model.set_shape(comp).is_ok());
+  model.volumes_mut()[0].name = "drop_box";
+  model.volumes_mut()[1].name = "keep_box";
+  model.volumes_mut()[1].material = "steel";
+  const VolumeId id0 = model.volumes()[0].id;
+  const VolumeId id1 = model.volumes()[1].id;
+
+  MESHX_CHECK(model.remove_volumes({VolumeId{999}}) == 0);
+  MESHX_CHECK(model.remove_volumes({id0}) == 1);
+  MESHX_REQUIRE(model.volumes().size() == 1);
+  MESHX_CHECK(model.volumes()[0].id == id1);
+  MESHX_CHECK(model.volumes()[0].name == "keep_box");
+  MESHX_CHECK(model.volumes()[0].material == "steel");
+  MESHX_APPROX(model.volumes()[0].volume, 12.0, 1e-6);
+
+  MESHX_CHECK(model.remove_volumes({id1}) == 1);
+  MESHX_CHECK(model.empty());
+  MESHX_CHECK(model.surfaces().empty());
+}

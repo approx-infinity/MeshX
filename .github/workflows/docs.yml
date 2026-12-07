@@ -3,7 +3,7 @@ name: Docs & GitHub Pages
 
 on:
   push:
-    branches: [main, gui]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -21,44 +21,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install system build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            cmake ninja-build g++ \
-            libocct-foundation-dev libocct-modeling-data-dev \
-            libocct-modeling-algorithms-dev libocct-data-exchange-dev \
-            libocct-ocaf-dev libhdf5-dev catch2 nlohmann-json3-dev
-
-      - name: Configure and build MeshX (Release)
-        run: |
-          cmake --preset release
-          cmake --build --preset release -j
-          ctest --preset release --output-on-failure
-
-      - name: Setup Python and Sphinx dependencies
-        uses: actions/setup-python@v5
+      - uses: conda-incubator/setup-miniconda@v3
         with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: docs/requirements.txt
+          auto-update-conda: true
+          environment-file: environment.yml
+          activate-environment: meshx
 
-      - name: Install Sphinx documentation dependencies
+      - name: Install example & Sphinx documentation dependencies
+        shell: bash -el {0}
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r docs/requirements.txt
+          python -m pip install -r docs/requirements.txt \
+            paramak openmc-plasma-source openmc-data-downloader \
+            pyvista plotly ipykernel
 
-      - name: Execute live MeshX examples and render assets
-        env:
-          PYTHONPATH: ${{ github.workspace }}/python
-          MESHX_LIB: ${{ github.workspace }}/build/release/libmeshx_c.so
-          PATH: ${{ github.workspace }}/build/release:${{ env.PATH }}
-        run: python3 tools/generate_doc_assets.py
+      - name: Build meshx C shared library
+        shell: bash -el {0}
+        run: |
+          cmake --preset release
+          cmake --build --preset release --target meshx_c -j
 
-      - name: Build Sphinx HTML site
+      - name: Download ENDF/B-VIII.0 neutron cross sections for tokamak materials
+        shell: bash -el {0}
+        run: |
+          openmc_data_downloader -l ENDFB-8.0-NNDC \
+            -e Cu Fe Cr Ni Mo Mn Li Si O W \
+            -p neutron -d nuclear_data
+
+      - name: Build Sphinx HTML site (executes example notebooks)
+        shell: bash -el {0}
         env:
-          PYTHONPATH: ${{ github.workspace }}/python
           MESHX_LIB: ${{ github.workspace }}/build/release/libmeshx_c.so
+          PYTHONPATH: ${{ github.workspace }}/python
+          OPENMC_CROSS_SECTIONS: ${{ github.workspace }}/nuclear_data/cross_sections.xml
         run: sphinx-build -b html -W --keep-going docs docs/_build/html
 
       - name: Add .nojekyll for GitHub Pages
@@ -71,6 +66,7 @@ jobs:
 
   deploy:
     needs: build-docs
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment:
       name: github-pages

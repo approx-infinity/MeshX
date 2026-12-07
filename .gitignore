@@ -35,6 +35,7 @@ compile_commands.json
 steps.md
 UI.md
 GUI.md
+fem_plan.md
 
 # Generated test/benchmark/OpenMC artifacts
 *.h5
@@ -42,6 +43,7 @@ GUI.md
 *.vtk
 *.vtu
 *.stl
+*.xml
 summary.h5
 statepoint.*.h5
 volume_*.h5

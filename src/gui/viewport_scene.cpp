@@ -79,6 +79,7 @@ Rgb resolve_color(ColorByMode mode,
   switch (mode) {
     case ColorByMode::Volume:
     case ColorByMode::CadColor:
+    case ColorByMode::ElementBlock:
       return palette_color(vol_id);
     case ColorByMode::Material: {
       auto it = vol_materials.find(vol_id);
@@ -99,7 +100,8 @@ Rgb resolve_color(ColorByMode mode,
       if (it->second == "white") return Rgb{0.96f, 0.62f, 0.04f};
       return Rgb{0.15f, 0.68f, 0.55f};
     }
-    case ColorByMode::QualityHeatmap: {
+    case ColorByMode::QualityHeatmap:
+    case ColorByMode::FemQuality: {
       if (vol_has_overlap) return Rgb{0.95f, 0.16f, 0.42f};
       if (vol_has_issue) return Rgb{0.92f, 0.25f, 0.20f};
       return heatmap_ramp(tri_heat);
@@ -248,7 +250,11 @@ ViewportVertexBuffers build_scene_buffers(
 
     const std::uint32_t sid =
         (i < mesh.tri_surface_ids.size()) ? mesh.tri_surface_ids[i] : 0;
-    const float heat = tri_aspect_heat(a, b, c);
+    float heat = tri_aspect_heat(a, b, c);
+    if (sid >= 1 && static_cast<std::size_t>(sid - 1) < mesh.surf_min_jacobians.size()) {
+      const double sj = mesh.surf_min_jacobians[static_cast<std::size_t>(sid - 1)];
+      heat = std::clamp(static_cast<float>((0.5 - sj) / 0.6), 0.0f, 1.0f);
+    }
     out.tri_quality.push_back(heat);
     const bool v_iss = (mesh.issue_volume_ids.count(vid) != 0);
     const bool v_ov = (mesh.overlap_volume_ids.count(vid) != 0);
@@ -309,8 +315,10 @@ ViewportVertexBuffers build_scene_buffers(
   }
   const double mrad = std::max(1e-3, out.bbox.diagonal() * 0.025);
   for (const auto& m : mesh.issue_markers) {
-    const Rgb mc = (m.kind == 2) ? Rgb{0.96f, 0.12f, 0.85f}
-                                 : (m.kind == 1 ? Rgb{1.0f, 0.55f, 0.0f} : Rgb{0.98f, 0.10f, 0.10f});
+    const Rgb mc = (m.kind == 3)
+                       ? Rgb{1.0f, 0.22f, 0.12f}
+                       : (m.kind == 2 ? Rgb{0.96f, 0.12f, 0.85f}
+                                      : (m.kind == 1 ? Rgb{1.0f, 0.55f, 0.0f} : Rgb{0.98f, 0.10f, 0.10f}));
     const Vec3& c = m.position;
     push_line_vert(out.open_edges, {c.x - mrad, c.y, c.z}, mc); push_line_vert(out.open_edges, {c.x + mrad, c.y, c.z}, mc);
     push_line_vert(out.open_edges, {c.x, c.y - mrad, c.z}, mc); push_line_vert(out.open_edges, {c.x, c.y + mrad, c.z}, mc);
@@ -425,6 +433,7 @@ PickResult pick_mesh_ray(const api::MeshBuffer& mesh,
     best.hit = true;
     best.volume_id = vid;
     best.surface_id = (i < mesh.tri_surface_ids.size()) ? mesh.tri_surface_ids[i] : 0;
+    best.triangle_index = static_cast<std::uint32_t>(i);
     best.hit_point = hit_pt;
   };
 

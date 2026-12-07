@@ -367,7 +367,7 @@ Result<FacetModel> import_faceted_file(std::string_view filepath,
       if (a != b && b != c && c != a) s.tris.push_back({a, b, c});
     }
     flat_out.surfaces.push_back(std::move(s));
-    flat_out.volumes.push_back(FacetVolume{1, "Gmsh_Shell", "", {0}, {}});
+    flat_out.volumes.push_back(FacetVolume{1, "Gmsh_Shell", "", {0}, {}, 0, {}});
     if (volume_signed_volume(flat_out, 0) < 0.0) {
       for (auto& t : flat_out.surfaces[0].tris) std::swap(t[1], t[2]);
     }

@@ -21,15 +21,14 @@ cpack --config build/gui/CPackConfig.cmake -B build/pkg
 
 ## Documentation & GitHub Pages
 
-Sphinx documentation (`.rst` sources, live executed examples, rendered 3D figures, API docs, and an interactive WebGL 3D viewer) lives in [`docs/`](docs/index.rst) and deploys automatically via [`.github/workflows/docs.yml`](.github/workflows/docs.yml):
+Sphinx documentation (`.rst` sources and API reference) lives in [`docs/`](docs/index.rst) and deploys automatically via [`.github/workflows/docs.yml`](.github/workflows/docs.yml):
 
-- **Website**: `https://approx-infinity.github.io/cad2dagmc/` *(deployed automatically from GitHub Pages)*
+- **Website**: `https://approx-infinity.github.io/MeshX/` *(deployed automatically from GitHub Pages)*
 - **Local doc build**:
 
 ```bash
 pip install -r docs/requirements.txt
-python3 tools/generate_doc_assets.py
-sphinx-build -b html docs docs/_build/html
+PYTHONPATH=python sphinx-build -b html docs docs/_build/html
 ```
 
 See [steps.md](steps.md) for the implementation roadmap and [AGENT.md](AGENT.md) for engineering conventions.

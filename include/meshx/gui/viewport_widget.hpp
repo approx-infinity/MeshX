@@ -13,10 +13,12 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "meshx/api/project.hpp"
 #include "meshx/core/bvh.hpp"
+#include "meshx/gui/design_tokens.hpp"
 #include "meshx/gui/viewport_scene.hpp"
 #include "meshx/render/camera.hpp"
 
@@ -44,6 +46,10 @@ enum class PickMode {
   Volume = 0,
   Surface = 1,
   Measure = 2,
+  PaintRegion = 3,
+  LassoRegion = 4,
+  PlaceZone = 5,
+  EraseRegion = 6,
 };
 
 enum class MeasurePlane {
@@ -84,12 +90,24 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   void set_orthographic(bool ortho);
   void set_wireframe(bool enabled);
   void set_xray(bool enabled);
+  void set_show_volume_edges(bool enabled);
+  bool show_volume_edges() const { return show_volume_edges_; }
+  std::size_t volume_edge_vertex_count() const { return tet_wire_data_.size() / 9; }
   void set_dark_theme(bool dark);
+  void set_bg_preset(ViewportBgPreset preset);
+  ViewportBgPreset bg_preset() const { return bg_preset_; }
+  void set_custom_bg_color(const QColor& col);
+  QColor custom_bg_color() const { return custom_bg_color_; }
   void set_standard_view(float yaw_deg, float pitch_deg);
   bool save_screenshot(const QString& png_path);
 
   void set_selected_volumes(const std::set<std::uint32_t>& vols);
   void set_selected_surface(std::uint32_t surf_id);
+  void set_selected_surfaces(const std::set<std::uint32_t>& surf_ids);
+  void set_highlighted_nodeset(const std::vector<std::uint32_t>& node_indices,
+                               const std::set<std::uint32_t>& surface_ids = {});
+  const std::set<std::uint32_t>& selected_surfaces() const { return selected_surfaces_; }
+  std::size_t highlighted_node_count() const { return highlighted_node_points_.size(); }
   void set_hidden_volumes(const std::set<std::uint32_t>& vols);
   void set_pick_mode(PickMode mode);
   void set_measure_plane(MeasurePlane plane);
@@ -101,17 +119,41 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   void isolate_selected();
   void show_all_volumes();
   void zoom_to_selection();
+  void set_refinement_regions(const std::vector<api::RefinementRegionInfo>& regions,
+                              std::uint32_t active_region_id = 0);
+  void set_preview_region(const api::RefinementRegionInfo& region, bool enabled);
+  void set_active_zone_shape(int shape);
+  int active_zone_shape() const { return active_zone_shape_; }
+  void set_brush_radius(double radius);
+  double brush_radius() const { return brush_radius_; }
+  std::size_t painted_triangle_count() const { return painted_tri_indices_.size(); }
+  std::size_t saved_region_triangle_count(std::uint32_t region_id) const;
+  void clear_painted_selection();
+  void clear_live_brush_cache();
+  void commit_painted_tris_for_region(std::uint32_t region_id);
+  void forget_saved_region_tris(std::uint32_t region_id);
 
  signals:
   void selection_changed(const std::set<std::uint32_t>& selected_volumes);
   void surface_selected(std::uint32_t surface_id);
   void visibility_changed(const std::set<std::uint32_t>& hidden_volumes);
   void assign_material_requested(const std::set<std::uint32_t>& volume_ids);
+  void delete_selected_requested();
+  void zone_region_updated(const api::RefinementRegionInfo& region,
+                           const std::set<std::uint32_t>& hit_vols,
+                           const std::set<std::uint32_t>& hit_surfs);
+  void zone_commit_requested(const api::RefinementRegionInfo& region);
+  void brush_size_wheel_changed(double new_radius);
+  void painted_region_updated(const std::vector<Vec3>& points,
+                              const std::set<std::uint32_t>& hit_vols,
+                              const std::set<std::uint32_t>& hit_surfs);
+  void erase_stroke_finished(const std::vector<Vec3>& points, double radius);
   void cursor_world_moved(bool valid, Vec3 pos);
   void pick_mode_changed(int mode);
   void render_mode_changed(RenderMode mode);
   void color_by_changed(ColorByMode mode);
   void clip_axis_changed(ClipAxis axis);
+  void volume_edges_toggled(bool show);
   void grid_toggled(bool show);
   void ortho_toggled(bool ortho);
   void measure_plane_changed(MeasurePlane plane);
@@ -131,6 +173,32 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
  private:
   void rebuild_mesh_vertices();
   void recolor_mesh_vertices();
+  void setup_tet_slice_gl();
+  void destroy_tet_slice_gl();
+  void rebuild_and_upload_tet_slice();
+  void draw_tet_slice();
+  void rebuild_tet_wireframe_cpu();
+  void draw_tet_wireframe();
+  void setup_region_gl();
+  void destroy_region_gl();
+  void rebuild_and_upload_regions();
+  void flush_dirty_paint_vbos();
+  void draw_regions();
+  void apply_region_paint_highlight();
+  void recolor_surface_only();
+  void emit_painted_region_summary();
+  void paint_brush_stroke(const QPoint& from_pos, const QPoint& to_pos, bool erase);
+  void apply_lasso_polygon(bool erase);
+  void update_zone_drag(const QPoint& pos);
+  bool handle_region_wheel(QWheelEvent* event);
+  bool handle_region_mouse_press(QMouseEvent* event);
+  bool handle_region_mouse_move(QMouseEvent* event);
+  bool handle_region_mouse_release(QMouseEvent* event);
+  void draw_region_2d_overlay(class QPainter& p);
+  void apply_multi_surface_highlight();
+  void draw_highlighted_nodes(class QPainter& p,
+                              const std::array<float, 16>& proj,
+                              const std::array<float, 16>& view);
   void upload_buffers();
   void layout_hud();
   bool screen_ray(const QPoint& pos, Vec3& origin, Vec3& dir) const;
@@ -161,6 +229,9 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   std::vector<float> grid_vertex_data_;
   std::vector<float> graveyard_vertex_data_;
   std::vector<float> clip_gizmo_vertex_data_;
+  std::vector<float> tet_slice_tri_data_;
+  std::vector<float> tet_slice_edge_data_;
+  std::vector<float> tet_wire_data_;
   std::size_t geometry_rebuild_count_ = 0;
   std::size_t color_update_count_ = 0;
   bool buffers_dirty_ = false;
@@ -168,6 +239,9 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   bool grid_dirty_ = true;
   bool graveyard_dirty_ = false;
   bool clip_gizmo_dirty_ = false;
+  bool tet_slice_dirty_ = false;
+  bool tet_wire_dirty_ = false;
+  bool show_volume_edges_ = false;
   bool show_graveyard_ = false;
   double graveyard_margin_ = 0.20;
   double graveyard_thickness_ = 5.0;
@@ -181,6 +255,9 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   bool clip_dragging_ = false;
   bool show_grid_ = false;
   bool dark_theme_ = false;
+  bool gl_ready_ = false;
+  ViewportBgPreset bg_preset_ = ViewportBgPreset::Auto;
+  QColor custom_bg_color_{52, 64, 90};
   QPoint press_mouse_;
   QPoint last_mouse_;
   bool mouse_dragged_ = false;
@@ -193,6 +270,8 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   std::set<std::uint32_t> hidden_volumes_;
   std::uint32_t hovered_volume_ = 0;
   std::uint32_t selected_surface_ = 0;
+  std::set<std::uint32_t> selected_surfaces_;
+  std::vector<Vec3> highlighted_node_points_;
   PickMode pick_mode_ = PickMode::Volume;
   MeasurePlane measure_plane_ = MeasurePlane::Dist3D;
   int measure_stage_ = 0;
@@ -217,6 +296,38 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   GLuint graveyard_vbo_ = 0;
   GLuint clip_gizmo_vao_ = 0;
   GLuint clip_gizmo_vbo_ = 0;
+  GLuint tet_slice_tri_vao_ = 0;
+  GLuint tet_slice_tri_vbo_ = 0;
+  GLuint tet_slice_edge_vao_ = 0;
+  GLuint tet_slice_edge_vbo_ = 0;
+  GLuint tet_wire_vao_ = 0;
+  GLuint tet_wire_vbo_ = 0;
+  std::vector<api::RefinementRegionInfo> refinement_regions_;
+  std::uint32_t active_region_id_ = 0;
+  api::RefinementRegionInfo preview_region_;
+  bool has_preview_region_ = false;
+  int active_zone_shape_ = 0;
+  bool zone_dragging_ = false;
+  Vec3 zone_anchor_{};
+  std::vector<float> region_wire_data_;
+  bool region_wire_dirty_ = false;
+  GLuint region_wire_vao_ = 0;
+  GLuint region_wire_vbo_ = 0;
+  double brush_radius_ = 1.5;
+  bool paint_dragging_ = false;
+  bool brush_hover_valid_ = false;
+  Vec3 brush_hover_pt_{};
+  QPoint last_paint_pos_;
+  bool has_paint_hit_ = false;
+  Vec3 last_paint_hit_{};
+  bool lasso_dragging_ = false;
+  std::vector<QPointF> lasso_points_;
+  std::set<std::size_t> painted_tri_indices_;
+  std::map<std::uint32_t, std::set<std::size_t>> saved_region_tris_;
+  std::vector<std::size_t> dirty_paint_tris_;
+  std::vector<std::uint32_t> bvh_scratch_;
+  std::vector<Vec3> erase_stroke_pts_;
+  std::unordered_map<std::size_t, std::array<float, 9>> saved_unpainted_rgb_;
   std::unique_ptr<QOpenGLShaderProgram> bg_shader_;
   std::unique_ptr<QOpenGLShaderProgram> shader_;
 };

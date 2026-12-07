@@ -3,5 +3,10 @@
   <qresource prefix="/">
     <file>styles/app.qss</file>
     <file>icons/meshx.svg</file>
+    <file>icons/chevron_down_light.png</file>
+    <file>icons/chevron_down_dark.png</file>
+    <file>icons/check_accent_light.png</file>
+    <file>icons/check_accent_dark.png</file>
+    <file>icons/check_white.png</file>
   </qresource>
 </RCC>
