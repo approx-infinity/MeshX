@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "meshx/gui/fem_local_region_widget.hpp"
 
+#include <QColor>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -10,13 +11,26 @@
 #include <algorithm>
 #include <cmath>
 
+#include "meshx/gui/icons.hpp"
+#include "meshx/gui/theme.hpp"
+
 namespace meshx::gui {
 namespace {
+
+template <typename SpinBase>
+struct CompactSpin : SpinBase {
+  using SpinBase::SpinBase;
+  QSize minimumSizeHint() const override {
+    QSize s = SpinBase::minimumSizeHint();
+    s.setWidth(std::min(s.width(), 68));
+    return s;
+  }
+};
 
 void mk_compact_combo(QComboBox* cb) {
   cb->setMinimumWidth(0);
   cb->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-  cb->setMinimumContentsLength(5);
+  cb->setMinimumContentsLength(4);
   cb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
 
@@ -24,13 +38,14 @@ QPushButton* mk_tool_btn(QWidget* p, const QString& text, const QString& tip, bo
   auto* b = new QPushButton(text, p);
   b->setMinimumWidth(0);
   b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  b->setIconSize(QSize(16, 16));
   b->setCheckable(checkable);
   b->setToolTip(tip);
   return b;
 }
 
 QDoubleSpinBox* mk_spin(QWidget* p, double lo, double hi, double val, int dec, const char* special = nullptr) {
-  auto* sb = new QDoubleSpinBox(p);
+  auto* sb = new CompactSpin<QDoubleSpinBox>(p);
   sb->setMinimumWidth(0);
   sb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   sb->setRange(lo, hi);
@@ -114,8 +129,9 @@ FemLocalRegionWidget::FemLocalRegionWidget(QWidget* parent) : QWidget(parent) {
   auto* sz_row = new QHBoxLayout();
   sz_row->setSpacing(3);
   rad_sb_ = mk_spin(this, 0.001, 1e5, 1.5, 3);
-  auto* btn_pclr = new QPushButton("Clear Brush", this);
+  auto* btn_pclr = new QPushButton("Clear", this);
   btn_pclr->setMinimumWidth(0);
+  btn_pclr->setToolTip("Clear painted brush selection.");
   sz_row->addWidget(rad_sb_, 1);
   sz_row->addWidget(btn_pclr, 1);
   f->addRow("", sz_row);
@@ -151,7 +167,7 @@ FemLocalRegionWidget::FemLocalRegionWidget(QWidget* parent) : QWidget(parent) {
 
   min_sz_sb_ = mk_spin(this, 0.0, 1e5, 0.0, 5, "Auto");
   max_sz_sb_ = mk_spin(this, 0.0, 1e5, 0.25, 5, "Auto");
-  max_elems_sb_ = new QSpinBox(this);
+  max_elems_sb_ = new CompactSpin<QSpinBox>(this);
   max_elems_sb_->setMinimumWidth(0);
   max_elems_sb_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   max_elems_sb_->setRange(0, 50000000);
@@ -253,6 +269,14 @@ FemLocalRegionWidget::FemLocalRegionWidget(QWidget* parent) : QWidget(parent) {
     if (rid == 0) cur_elems_lbl_->setText("—");
     emit active_region_changed(rid);
   });
+  refresh_icons(icon_color_for_theme(ThemeMode::Light));
+}
+
+void FemLocalRegionWidget::refresh_icons(const QColor& color) {
+  if (btn_paint_) btn_paint_->setIcon(make_icon(IconId::PaintBrush, color, 16));
+  if (btn_lasso_) btn_lasso_->setIcon(make_icon(IconId::Lasso, color, 16));
+  if (btn_zone_) btn_zone_->setIcon(make_icon(IconId::ZoneBox, color, 16));
+  if (btn_erase_) btn_erase_->setIcon(make_icon(IconId::Eraser, color, 16));
 }
 
 std::uint32_t FemLocalRegionWidget::selected_region_id() const {

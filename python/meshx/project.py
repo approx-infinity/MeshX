@@ -7,6 +7,7 @@ import ctypes
 import ctypes.util
 from dataclasses import dataclass
 from fnmatch import fnmatch
+import json
 import os
 from pathlib import Path
 import sys
@@ -126,6 +127,7 @@ def _find_library() -> Path:
     repo_root = pkg_dir.parents[1]
     candidates = [
         pkg_dir / "libmeshx_c.so",
+        repo_root / "build" / "gui" / "libmeshx_c.so",
         repo_root / "build" / "dev" / "libmeshx_c.so",
         repo_root / "build" / "release" / "libmeshx_c.so",
         repo_root / "build" / "libmeshx_c.so",
@@ -298,6 +300,47 @@ def _lib() -> ctypes.CDLL:
     lib.meshx_run_recipe_file.argtypes = [c_char_p, ctypes.POINTER(_CVerifyResult)]
     lib.meshx_run_recipe_file.restype = c_int
 
+    lib.meshx_json_buffer.argtypes = [c_vp]
+    lib.meshx_json_buffer.restype = c_char_p
+    lib.meshx_import_cad_ex.argtypes = [c_vp, c_char_p, c_char_p]
+    lib.meshx_import_cad_ex.restype = c_int
+    lib.meshx_import_python_script.argtypes = [
+        c_vp, c_char_p, c_char_p, c_char_p, c_char_p
+    ]
+    lib.meshx_import_python_script.restype = c_int
+    lib.meshx_set_surface_bc.argtypes = [
+        c_vp, ctypes.POINTER(ctypes.c_uint32), c_size, c_char_p
+    ]
+    lib.meshx_set_surface_bc.restype = c_size
+    lib.meshx_disable_graveyard.argtypes = [c_vp]
+    lib.meshx_clear_mesh_sizes.argtypes = [c_vp]
+    lib.meshx_local_auto_refine_fem.argtypes = [
+        c_vp, c_int, c_double, c_double, c_double, c_int,
+        ctypes.POINTER(ctypes.c_uint32), c_size,
+        ctypes.POINTER(ctypes.c_uint32), c_size,
+    ]
+    lib.meshx_local_auto_refine_fem.restype = c_int
+    lib.meshx_capture_checkpoint.argtypes = [c_vp]
+    lib.meshx_capture_checkpoint.restype = c_size
+    lib.meshx_restore_checkpoint.argtypes = [c_vp, c_size]
+    lib.meshx_restore_checkpoint.restype = c_int
+    lib.meshx_save_project.argtypes = [c_vp, c_char_p]
+    lib.meshx_save_project.restype = c_int
+    lib.meshx_load_project.argtypes = [c_vp, c_char_p]
+    lib.meshx_load_project.restype = c_int
+    lib.meshx_inspect_file_json.argtypes = [c_vp, c_char_p]
+    lib.meshx_inspect_file_json.restype = c_int
+    lib.meshx_project_state_json.argtypes = [c_vp]
+    lib.meshx_project_state_json.restype = c_int
+    lib.meshx_verify_json.argtypes = [c_vp, c_size, c_size, c_int]
+    lib.meshx_verify_json.restype = c_int
+    lib.meshx_verify_openmc_json.argtypes = [c_vp, c_size, c_size, c_char_p]
+    lib.meshx_verify_openmc_json.restype = c_int
+    lib.meshx_verify_fem_json.argtypes = [c_vp, c_double, c_double, c_double]
+    lib.meshx_verify_fem_json.restype = c_int
+    lib.meshx_python_cad_envs_json.argtypes = [c_vp]
+    lib.meshx_python_cad_envs_json.restype = c_int
+
     _LIB = lib
     return lib
 
@@ -319,9 +362,44 @@ class Project:
             msg = self._lib.meshx_last_error(self._ptr).decode(errors="replace")
             raise RuntimeError(msg or "meshx operation failed")
 
-    def import_cad(self, filepath: str | Path) -> "Project":
-        self._check(self._lib.meshx_import_cad(self._ptr, str(filepath).encode()))
+    def _read_json_buf(self) -> dict[str, Any]:
+        raw = self._lib.meshx_json_buffer(self._ptr).decode(errors="replace")
+        return json.loads(raw) if raw else {}
+
+    def import_cad(
+        self, filepath: str | Path, source_unit: str | None = None
+    ) -> "Project":
+        if source_unit:
+            self._check(
+                self._lib.meshx_import_cad_ex(
+                    self._ptr, str(filepath).encode(), source_unit.encode()
+                )
+            )
+        else:
+            self._check(
+                self._lib.meshx_import_cad(self._ptr, str(filepath).encode())
+            )
         return self
+
+    def import_python_script(
+        self,
+        script_path: str | Path,
+        *,
+        python_executable: str | None = None,
+        target_name: str | None = None,
+        source_unit: str | None = None,
+    ) -> dict[str, Any]:
+        """Run a Paramak/CadQuery/build123d Python script and import generated solids."""
+        rc = self._lib.meshx_import_python_script(
+            self._ptr,
+            str(script_path).encode(),
+            python_executable.encode() if python_executable else b"",
+            target_name.encode() if target_name else b"",
+            source_unit.encode() if source_unit else b"",
+        )
+        info = self._read_json_buf()
+        self._check(rc)
+        return info
 
     def import_brep_bytes(self, data: bytes, source_unit: str | None = None) -> "Project":
         if source_unit:
@@ -608,6 +686,22 @@ class Project:
 
     enable_graveyard = add_graveyard
 
+    def disable_graveyard(self) -> "Project":
+        self._lib.meshx_disable_graveyard(self._ptr)
+        return self
+
+    def set_surface_bc(
+        self, surface_ids: Sequence[int], kind: str = "Reflecting"
+    ) -> int:
+        if not surface_ids:
+            return 0
+        arr = (ctypes.c_uint32 * len(surface_ids))(*surface_ids)
+        return int(
+            self._lib.meshx_set_surface_bc(
+                self._ptr, arr, len(surface_ids), kind.encode()
+            )
+        )
+
     def facet(
         self,
         deflection: float = 0.0,
@@ -642,6 +736,37 @@ class Project:
             )
         )
         return VerifyReport._from_c(res)
+
+    def verify_details(
+        self,
+        ray_samples: int = 1000,
+        overlap_samples: int = 500,
+        require_materials: bool = True,
+    ) -> dict[str, Any]:
+        """Run verification and return full JSON dict including issues and report text."""
+        self._check(
+            self._lib.meshx_verify_json(
+                self._ptr, ray_samples, overlap_samples, int(require_materials)
+            )
+        )
+        return self._read_json_buf()
+
+    def verify_openmc(
+        self,
+        particles: int = 10000,
+        volume_samples: int = 50000,
+        python_hint: str | None = None,
+    ) -> dict[str, Any]:
+        """Run OpenMC transport/volume validation (or report availability) as dict."""
+        self._check(
+            self._lib.meshx_verify_openmc_json(
+                self._ptr,
+                particles,
+                volume_samples,
+                python_hint.encode() if python_hint else b"",
+            )
+        )
+        return self._read_json_buf()
 
     def export_dagmc(
         self,
@@ -777,12 +902,77 @@ class Project:
         )
         return self
 
+    def local_auto_refine_fem(
+        self,
+        *,
+        target_volumes: Sequence[int] = (),
+        target_surfaces: Sequence[int] = (),
+        max_iters: int = 4,
+        min_jacobian: float = 0.15,
+        max_rel_vol_error: float = 0.01,
+        max_size: float = 0.0,
+        order: int = 1,
+    ) -> "Project":
+        v_arr = (ctypes.c_uint32 * len(target_volumes))(*target_volumes) if target_volumes else None
+        s_arr = (ctypes.c_uint32 * len(target_surfaces))(*target_surfaces) if target_surfaces else None
+        self._check(
+            self._lib.meshx_local_auto_refine_fem(
+                self._ptr, int(max_iters), min_jacobian, max_rel_vol_error,
+                max_size, int(order),
+                v_arr, len(target_volumes), s_arr, len(target_surfaces),
+            )
+        )
+        return self
+
+    def clear_mesh_sizes(self) -> "Project":
+        self._lib.meshx_clear_mesh_sizes(self._ptr)
+        return self
+
     def check_quality(self, min_jacobian: float = 0.10) -> FemQualityReport:
         res = _CFemVerifyResult()
         self._check(
             self._lib.meshx_verify_fem(self._ptr, min_jacobian, ctypes.byref(res))
         )
         return FemQualityReport._from_c(res)
+
+    def fem_quality_details(
+        self,
+        min_jacobian: float = 0.10,
+        max_aspect_ratio: float = 20.0,
+        max_rel_vol_error: float = 0.02,
+    ) -> dict[str, Any]:
+        """Run FEM quality check and return full JSON dict with per-block stats and issues."""
+        self._check(
+            self._lib.meshx_verify_fem_json(
+                self._ptr, min_jacobian, max_aspect_ratio, max_rel_vol_error
+            )
+        )
+        return self._read_json_buf()
+
+    def capture_checkpoint(self) -> int:
+        """Capture an in-memory project checkpoint and return its integer ID."""
+        cp_id = int(self._lib.meshx_capture_checkpoint(self._ptr))
+        if cp_id == 0:
+            raise RuntimeError("Failed to capture project checkpoint")
+        return cp_id
+
+    def restore_checkpoint(self, checkpoint_id: int) -> "Project":
+        """Restore a previously captured in-memory project checkpoint."""
+        self._check(self._lib.meshx_restore_checkpoint(self._ptr, int(checkpoint_id)))
+        return self
+
+    def save(self, project_dir: str | Path) -> "Project":
+        self._check(self._lib.meshx_save_project(self._ptr, str(project_dir).encode()))
+        return self
+
+    def load(self, project_dir: str | Path) -> "Project":
+        self._check(self._lib.meshx_load_project(self._ptr, str(project_dir).encode()))
+        return self
+
+    def state_dict(self) -> dict[str, Any]:
+        """Return full structured project state (volumes, surfaces, FEM sets, overrides, bbox)."""
+        self._check(self._lib.meshx_project_state_json(self._ptr))
+        return self._read_json_buf()
 
     def export_exodus(
         self,
@@ -948,3 +1138,17 @@ def run_recipe(recipe_path: str | Path) -> VerifyReport:
 
 def is_gmsh_available() -> bool:
     return bool(_lib().meshx_is_gmsh_available())
+
+
+def inspect_file(filepath: str | Path) -> dict[str, Any]:
+    """Inspect a CAD or mesh file without mutating an active project."""
+    p = Project()
+    p._check(p._lib.meshx_inspect_file_json(p._ptr, str(filepath).encode()))
+    return p._read_json_buf()
+
+
+def discover_python_cad_envs() -> list[dict[str, Any]]:
+    """Return discovered Python interpreters that have cadquery/paramak/build123d."""
+    p = Project()
+    p._check(p._lib.meshx_python_cad_envs_json(p._ptr))
+    return list(p._read_json_buf().get("envs") or [])

@@ -215,6 +215,50 @@ int meshx_retag_h5m(const char* in_path,
                   const char* new_mat);
 int meshx_run_recipe_file(const char* recipe_path, meshx_verify_result* out);
 
+// Agent / structured JSON helpers (JSON stored per-project; retrieve via meshx_json_buffer)
+const char* meshx_json_buffer(const meshx_project* p);
+int meshx_import_cad_ex(meshx_project* p, const char* filepath, const char* source_unit);
+int meshx_import_python_script(meshx_project* p,
+                               const char* script_path,
+                               const char* python_executable,
+                               const char* target_name,
+                               const char* source_unit);
+size_t meshx_set_surface_bc(meshx_project* p,
+                            const uint32_t* surface_ids,
+                            size_t count,
+                            const char* kind);
+void meshx_disable_graveyard(meshx_project* p);
+void meshx_clear_mesh_sizes(meshx_project* p);
+int meshx_local_auto_refine_fem(meshx_project* p,
+                                int max_iters,
+                                double min_jacobian,
+                                double max_rel_vol_error,
+                                double max_size,
+                                int order,
+                                const uint32_t* target_vols,
+                                size_t n_vols,
+                                const uint32_t* target_surfs,
+                                size_t n_surfs);
+size_t meshx_capture_checkpoint(meshx_project* p);
+int meshx_restore_checkpoint(meshx_project* p, size_t checkpoint_id);
+int meshx_save_project(meshx_project* p, const char* project_dir);
+int meshx_load_project(meshx_project* p, const char* project_dir);
+int meshx_inspect_file_json(meshx_project* p, const char* filepath);
+int meshx_project_state_json(meshx_project* p);
+int meshx_verify_json(meshx_project* p,
+                      size_t ray_samples,
+                      size_t overlap_samples,
+                      int require_materials);
+int meshx_verify_openmc_json(meshx_project* p,
+                             size_t particles,
+                             size_t volume_samples,
+                             const char* python_hint);
+int meshx_verify_fem_json(meshx_project* p,
+                          double min_jacobian,
+                          double max_aspect_ratio,
+                          double max_rel_vol_error);
+int meshx_python_cad_envs_json(meshx_project* p);
+
 #ifdef __cplusplus
 }
 #endif

@@ -132,6 +132,7 @@ void ViewportWidget::rebuild_mesh_vertices() {
   tri_quality_data_ = std::move(bufs.tri_quality);
   feat_edge_vertex_data_ = std::move(bufs.feature_edges);
   edge_vertex_data_ = std::move(bufs.open_edges);
+  poor_tet_marker_verts_ = bufs.poor_tet_marker_verts;
   mesh_bbox_ = bufs.bbox;
   if (!hidden_volumes_.empty()) {
     update_scene_colors_in_place(tri_vertex_data_, tri_id_data_, tri_quality_data_,
@@ -210,6 +211,9 @@ void ViewportWidget::set_show_volume_edges(bool enabled) {
   show_volume_edges_ = enabled;
   rebuild_tet_wireframe_cpu();
   update(); emit volume_edges_toggled(enabled);
+}
+void ViewportWidget::set_show_poor_tet_markers(bool enabled) {
+  show_poor_tet_markers_ = enabled; update(); emit poor_tet_markers_toggled(enabled);
 }
 
 void ViewportWidget::set_dark_theme(bool dark) {
@@ -428,13 +432,17 @@ void ViewportWidget::paintGL() {
       }
     }
 
-    if (!edge_vertex_data_.empty()) {
+    const GLsizei edge_verts = static_cast<GLsizei>(edge_vertex_data_.size() / 9);
+    const GLsizei draw_edge_verts = show_poor_tet_markers_
+        ? edge_verts
+        : std::max<GLsizei>(0, edge_verts - static_cast<GLsizei>(poor_tet_marker_verts_));
+    if (draw_edge_verts > 0) {
       glBindVertexArray(edge_vao_);
       glLineWidth(3.0f);
       glDepthFunc(GL_LEQUAL);
       shader_->setUniformValue("u_alpha", 1.0f);
       shader_->setUniformValue("u_unlit", 1);
-      glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(edge_vertex_data_.size() / 9));
+      glDrawArrays(GL_LINES, 0, draw_edge_verts);
       glDepthFunc(GL_LESS);
       glBindVertexArray(0);
     }

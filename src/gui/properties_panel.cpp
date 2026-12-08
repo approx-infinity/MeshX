@@ -2,7 +2,9 @@
 #include "meshx/gui/properties_panel.hpp"
 
 #include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
+#include <QScrollArea>
 #include <QStyle>
 #include <QVBoxLayout>
 
@@ -21,38 +23,86 @@ void update_valid_badge(QLabel* lbl, const QString& text) {
   lbl->style()->unpolish(lbl);
   lbl->style()->polish(lbl);
 }
+
+QFormLayout* make_inspector_form(QWidget* page) {
+  auto* f = new QFormLayout(page);
+  f->setContentsMargins(2, 2, 2, 2);
+  f->setHorizontalSpacing(10);
+  f->setVerticalSpacing(5);
+  f->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+  f->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+  return f;
+}
+
+QLabel* make_key_lbl(const QString& text, QWidget* p) {
+  auto* k = new QLabel(text, p);
+  k->setProperty("role", "muted");
+  return k;
+}
+
+QLabel* make_val_lbl(const QString& text, QWidget* p) {
+  auto* v = new QLabel(text, p);
+  v->setProperty("role", "kpi-val");
+  v->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  return v;
+}
 }  // namespace
 
 PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
   setMinimumWidth(215);
   auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(8, 8, 8, 8);
-  root->setSpacing(6);
+  root->setContentsMargins(6, 0, 6, 6);
+  root->setSpacing(0);
 
-  title_lbl_ = new QLabel("Inspector — Project Summary", this);
+  auto* card = new QFrame(this);
+  card->setObjectName("InspectorCard");
+  auto* card_lay = new QVBoxLayout(card);
+  card_lay->setContentsMargins(0, 0, 0, 0);
+  card_lay->setSpacing(0);
+
+  auto* hdr = new QFrame(card);
+  hdr->setObjectName("InspectorHeader");
+  auto* hdr_lay = new QHBoxLayout(hdr);
+  hdr_lay->setContentsMargins(9, 5, 9, 5);
+  title_lbl_ = new QLabel("Inspector — Project Summary", hdr);
   title_lbl_->setProperty("role", "accent");
-  root->addWidget(title_lbl_);
+  hdr_lay->addWidget(title_lbl_);
+  card_lay->addWidget(hdr);
 
-  stack_ = new QStackedWidget(this);
+  auto* scroll = new QScrollArea(card);
+  scroll->setObjectName("InspectorScroll");
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setWidgetResizable(true);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  auto* body = new QWidget(scroll);
+  body->setObjectName("InspectorBody");
+  auto* body_lay = new QVBoxLayout(body);
+  body_lay->setContentsMargins(8, 6, 8, 8);
+  body_lay->setSpacing(0);
+
+  stack_ = new QStackedWidget(body);
   stack_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-  root->addWidget(stack_, 1);
+  body_lay->addWidget(stack_);
+  body_lay->addStretch();
+  scroll->setWidget(body);
+  card_lay->addWidget(scroll, 1);
+  root->addWidget(card, 1);
 
   // Page 0: Project / FEM Summary (No Selection)
   auto* p0 = new QWidget(stack_);
-  auto* f0 = new QFormLayout(p0);
-  f0->setSpacing(4);
-  sum_units_lbl_ = new QLabel("cm (DAGMC)", p0);
-  sum_vols_lbl_ = new QLabel("0", p0);
-  sum_surfs_lbl_ = new QLabel("0", p0);
-  sum_tris_lbl_ = new QLabel("0", p0);
-  sum_unassigned_lbl_ = new QLabel("0", p0);
-  sum_overrides_lbl_ = new QLabel("0", p0);
-  sum_row3_key_ = new QLabel("Triangles:", p0);
-  sum_row4_key_ = new QLabel("Unassigned Mats:", p0);
-  sum_row5_key_ = new QLabel("Mesh Overrides:", p0);
-  f0->addRow("Units:", sum_units_lbl_);
-  f0->addRow("Volumes:", sum_vols_lbl_);
-  f0->addRow("Surfaces:", sum_surfs_lbl_);
+  auto* f0 = make_inspector_form(p0);
+  sum_units_lbl_ = make_val_lbl("cm (DAGMC)", p0);
+  sum_vols_lbl_ = make_val_lbl("0", p0);
+  sum_surfs_lbl_ = make_val_lbl("0", p0);
+  sum_tris_lbl_ = make_val_lbl("0", p0);
+  sum_unassigned_lbl_ = make_val_lbl("0", p0);
+  sum_overrides_lbl_ = make_val_lbl("0", p0);
+  sum_row3_key_ = make_key_lbl("Triangles:", p0);
+  sum_row4_key_ = make_key_lbl("Unassigned Mats:", p0);
+  sum_row5_key_ = make_key_lbl("Mesh Overrides:", p0);
+  f0->addRow(make_key_lbl("Units:", p0), sum_units_lbl_);
+  f0->addRow(make_key_lbl("Volumes:", p0), sum_vols_lbl_);
+  f0->addRow(make_key_lbl("Surfaces:", p0), sum_surfs_lbl_);
   f0->addRow(sum_row3_key_, sum_tris_lbl_);
   f0->addRow(sum_row4_key_, sum_unassigned_lbl_);
   f0->addRow(sum_row5_key_, sum_overrides_lbl_);
@@ -60,9 +110,8 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
 
   // Page 1: Single Volume
   auto* p1 = new QWidget(stack_);
-  auto* f1 = new QFormLayout(p1);
-  f1->setSpacing(4);
-  v1_id_lbl_ = new QLabel("—", p1);
+  auto* f1 = make_inspector_form(p1);
+  v1_id_lbl_ = make_val_lbl("—", p1);
   v1_name_edit_ = new QLineEdit(p1);
   connect(v1_name_edit_, &QLineEdit::editingFinished, this, [this] {
     if (current_ids_.size() == 1 && !v1_name_edit_->text().trimmed().isEmpty()) {
@@ -88,9 +137,9 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     }
   });
 
-  v1_vol_lbl_ = new QLabel("—", p1);
-  v1_bbox_lbl_ = new QLabel("—", p1);
-  v1_surfs_lbl_ = new QLabel("—", p1);
+  v1_vol_lbl_ = make_val_lbl("—", p1);
+  v1_bbox_lbl_ = make_val_lbl("—", p1);
+  v1_surfs_lbl_ = make_val_lbl("—", p1);
 
   auto* mesh1_row = new QHBoxLayout();
   mesh1_row->setSpacing(3);
@@ -117,25 +166,24 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     }
   });
 
-  v1_dagmc_tag_key_ = new QLabel("DAGMC Tag:", p1);
-  v1_mesh_key_ = new QLabel("Facet Override:", p1);
-  f1->addRow("Volume ID:", v1_id_lbl_);
-  f1->addRow("Name:", v1_name_edit_);
-  f1->addRow("Material:", mat1_row);
+  v1_dagmc_tag_key_ = make_key_lbl("DAGMC Tag:", p1);
+  v1_mesh_key_ = make_key_lbl("Facet Override:", p1);
+  f1->addRow(make_key_lbl("Volume ID:", p1), v1_id_lbl_);
+  f1->addRow(make_key_lbl("Name:", p1), v1_name_edit_);
+  f1->addRow(make_key_lbl("Material:", p1), mat1_row);
   f1->addRow(v1_dagmc_tag_key_, v1_mat_valid_);
-  f1->addRow("Volume (cm³):", v1_vol_lbl_);
-  f1->addRow("Size (XYZ):", v1_bbox_lbl_);
-  f1->addRow("Surfaces:", v1_surfs_lbl_);
+  f1->addRow(make_key_lbl("Volume (cm³):", p1), v1_vol_lbl_);
+  f1->addRow(make_key_lbl("Size (XYZ):", p1), v1_bbox_lbl_);
+  f1->addRow(make_key_lbl("Surfaces:", p1), v1_surfs_lbl_);
   f1->addRow(v1_mesh_key_, mesh1_row);
   stack_->addWidget(p1);
 
   // Page 2: Multi-Volume
   auto* p2 = new QWidget(stack_);
-  auto* f2 = new QFormLayout(p2);
-  f2->setSpacing(4);
-  vm_count_lbl_ = new QLabel("0 volumes", p2);
-  vm_vol_lbl_ = new QLabel("—", p2);
-  vm_surfs_lbl_ = new QLabel("—", p2);
+  auto* f2 = make_inspector_form(p2);
+  vm_count_lbl_ = make_val_lbl("0 volumes", p2);
+  vm_vol_lbl_ = make_val_lbl("—", p2);
+  vm_surfs_lbl_ = make_val_lbl("—", p2);
   auto* matm_row = new QHBoxLayout();
   vm_mat_combo_ = new QComboBox(p2);
   vm_mat_combo_->setEditable(true);
@@ -163,20 +211,19 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
       emit local_mesh_size_requested(current_ids_, vm_min_sb_->value(), vm_max_sb_->value());
     }
   });
-  vm_mesh_key_ = new QLabel("Facet Override:", p2);
-  f2->addRow("Selected:", vm_count_lbl_);
-  f2->addRow("Bulk Material:", matm_row);
-  f2->addRow("Total Volume:", vm_vol_lbl_);
-  f2->addRow("Adj Surfaces:", vm_surfs_lbl_);
+  vm_mesh_key_ = make_key_lbl("Facet Override:", p2);
+  f2->addRow(make_key_lbl("Selected:", p2), vm_count_lbl_);
+  f2->addRow(make_key_lbl("Bulk Material:", p2), matm_row);
+  f2->addRow(make_key_lbl("Total Volume:", p2), vm_vol_lbl_);
+  f2->addRow(make_key_lbl("Adj Surfaces:", p2), vm_surfs_lbl_);
   f2->addRow(vm_mesh_key_, meshm_row);
   stack_->addWidget(p2);
 
   // Page 3: Surface
   auto* p3 = new QWidget(stack_);
-  auto* f3 = new QFormLayout(p3);
-  f3->setSpacing(4);
-  sf_id_lbl_ = new QLabel("—", p3);
-  sf_area_lbl_ = new QLabel("—", p3);
+  auto* f3 = make_inspector_form(p3);
+  sf_id_lbl_ = make_val_lbl("—", p3);
+  sf_area_lbl_ = make_val_lbl("—", p3);
   sf_bc_combo_ = new QComboBox(p3);
   sf_bc_combo_->addItems({"none", "reflecting", "vacuum", "white"});
   connect(sf_bc_combo_, &QComboBox::textActivated, this, [this](const QString& t) {
@@ -218,12 +265,12 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
                                        sf_max_sb_->value());
     }
   });
-  sf_bc_key_ = new QLabel("Boundary Cond:", p3);
-  sf_mesh_key_ = new QLabel("Facet Override:", p3);
-  f3->addRow("Surface ID:", sf_id_lbl_);
+  sf_bc_key_ = make_key_lbl("Boundary Cond:", p3);
+  sf_mesh_key_ = make_key_lbl("Facet Override:", p3);
+  f3->addRow(make_key_lbl("Surface ID:", p3), sf_id_lbl_);
   f3->addRow(sf_bc_key_, bc_row);
-  f3->addRow("Area (cm²):", sf_area_lbl_);
-  f3->addRow("Parent Vols:", link_row);
+  f3->addRow(make_key_lbl("Area (cm²):", p3), sf_area_lbl_);
+  f3->addRow(make_key_lbl("Parent Vols:", p3), link_row);
   f3->addRow(sf_mesh_key_, meshs_row);
   stack_->addWidget(p3);
 

@@ -26,6 +26,7 @@ double relative_luminance(const QColor& col) {
 const Tokens& light_tokens() {
   static const Tokens kLight = {
       "#EFEFEF",  // bg_base (Cubit-style clean neutral light window grey)
+      "#E2E4E8",  // bg_menubar (slightly darker neutral strip than toolbar)
       "#FFFFFF",  // bg_surface
       "#F5F6F8",  // bg_elevated
       "#E5EBF3",  // bg_hover
@@ -68,6 +69,7 @@ const Tokens& light_tokens() {
 const Tokens& dark_tokens() {
   static const Tokens kDark = {
       "#151821",  // bg_base
+      "#0F1219",  // bg_menubar (slightly darker than toolbar)
       "#1C202B",  // bg_surface
       "#242937",  // bg_elevated
       "#2E3546",  // bg_hover

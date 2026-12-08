@@ -24,8 +24,8 @@ struct PipelineSettings {
   double min_size = 0.0;
   double max_size = 0.0;
   std::string mesher = "occt";
-  int gmsh_algo_2d = 5;
-  int gmsh_algo_3d = 10;
+  int gmsh_algo_2d = 6;
+  int gmsh_algo_3d = 1;
   int gmsh_threads = 4;
   bool volume_tets = false;
   std::size_t ray_samples = 1000;

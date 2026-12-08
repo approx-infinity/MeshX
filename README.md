@@ -1,34 +1,45 @@
-# MeshX
+<div align="center">
+  <img src="docs/_static/meshx.svg" alt="MeshX Logo" width="72" />
+  <h1>MeshX</h1>
+  <p>
+    <strong>CAD-to-Mesh Pipeline &amp; Desktop Workspace for DAGMC Neutronics and 3D Finite-Element Analysis</strong>
+  </p>
+  <p>
+    <a href="https://approx-infinity.github.io/MeshX/">Documentation</a> ·
+    <a href="https://github.com/approx-infinity/MeshX/releases">Releases (.deb)</a> ·
+    <a href="docs/benchmarks.rst">Benchmarks</a> ·
+    <a href="docs/examples.rst">Examples</a>
+  </p>
+</div>
 
-**MeshX** converts CAD assemblies and parametric Python models into **watertight DAGMC `.h5m` models** for Monte Carlo particle transport (OpenMC, MCNP via DAG-MCNP, FLUKA, Geant4, etc.).
+---
 
-- **Core**: C++20 (OpenCASCADE + native HDF5 `/tstt` + optional Gmsh)
-- **Interfaces**: Python API (`import meshx` with CadQuery, Paramak, build123d support), CLI (`meshx`), and Qt6 OpenGL desktop GUI (`meshx-gui`)
-- **Pipeline**: import CAD / Python script -> heal -> imprint & merge -> assign materials & BCs -> facet (watertight by construction) -> verify (half-edge, BVH ray-parity, OpenMC) -> write `.h5m` / `.vtk` / `.msh`
-- **Coding philosophy**: *Always keep it simple* — rigorous geometry/topology algorithms written in plain, direct, easy-to-read code.
+**MeshX** converts CAD assemblies and parametric Python models into **watertight DAGMC `.h5m` models** for Monte Carlo radiation transport ([OpenMC](https://openmc.org/), DAG-MCNP, FLUKA, Geant4) and **conformal 3D tetrahedral meshes** (Exodus II `.exo`, ParaView `.vtu`, Gmsh `.msh`).
+
+Built on a C++20 OpenCASCADE core with **zero MOAB runtime dependencies**, MeshX exposes the same pipeline uniformly through Python (`import meshx`), the `meshx` CLI, declarative YAML/JSON recipes, and the Qt6 + OpenGL 3.3 `meshx-gui` desktop application.
+
+## Highlights
+
+- **CAD & Parametric Inputs:** Native STEP, IGES, and BRep (with XCAF assembly names/materials) plus in-memory Python extraction for CadQuery, Paramak, and build123d.
+- **Single-Pass Conformal Imprinting:** Tolerance healing, overlap detection/resolution (`error`, `priority`, `split`), near-miss gap diagnostics, and split-contact interface preservation.
+- **Watertight Surface & 3D FEM Meshing:** Curvature-aware Gmsh and OpenCASCADE faceting, linear (`TET4`) and quadratic (`TET10`) tetrahedral meshing, and local Jacobian refinement.
+- **Built-In Verification:** Half-edge watertightness, BVH ray-parity leak checks, scaled-Jacobian FEM audits, and optional OpenMC transport verification.
 
 ## Quick Start
 
-```bash
-# Build headless + tests
-cmake --preset dev && cmake --build --preset dev -j"$(nproc)"
-ctest --preset dev --output-on-failure
-
-# Build Qt6 desktop GUI + .deb package
-cmake --preset gui && cmake --build --preset gui -j"$(nproc)"
-cpack --config build/gui/CPackConfig.cmake -B build/pkg
-```
-
-## Documentation & GitHub Pages
-
-Sphinx documentation (`.rst` sources and API reference) lives in [`docs/`](docs/index.rst) and deploys automatically via [`.github/workflows/docs.yml`](.github/workflows/docs.yml):
-
-- **Website**: `https://approx-infinity.github.io/MeshX/` *(deployed automatically from GitHub Pages)*
-- **Local doc build**:
+Install the Python package (bundles `libmeshx_c.so` and the `meshx` CLI) or the native Ubuntu `.deb` package:
 
 ```bash
-pip install -r docs/requirements.txt
-PYTHONPATH=python sphinx-build -b html docs docs/_build/html
+# Ubuntu 24.04 (includes meshx-gui, CLI, and Python package; see docs for 26.04)
+wget https://github.com/approx-infinity/MeshX/releases/latest/download/meshx_0.1.0-ubuntu24.04_amd64.deb
+sudo apt install ./meshx_0.1.0-ubuntu24.04_amd64.deb
+
+# Or Python package via pip (requires OCCT and HDF5 dev libraries)
+pip install "git+https://github.com/approx-infinity/MeshX.git"
 ```
 
-See [steps.md](steps.md) for the implementation roadmap and [AGENT.md](AGENT.md) for engineering conventions.
+For Ubuntu 26.04, source builds, CMake presets, and usage guides, see the **[Documentation](https://approx-infinity.github.io/MeshX/)** and **[Installation Guide](docs/installation.rst)**.
+
+## Contributing & License
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). MeshX is released under the **BSD-3-Clause** License.

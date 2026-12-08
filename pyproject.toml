@@ -19,6 +19,10 @@ build123d = ["build123d"]
 numpy = ["numpy"]
 all = ["cadquery>=2.4", "paramak", "numpy"]
 
+[project.scripts]
+meshx-mcp = "meshx.mcp_server:main"
+meshx-chat = "meshx.chat_agent:main"
+
 [tool.scikit-build]
 cmake.version = ">=3.22"
 cmake.build-type = "Release"

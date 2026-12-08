@@ -92,6 +92,9 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   void set_xray(bool enabled);
   void set_show_volume_edges(bool enabled);
   bool show_volume_edges() const { return show_volume_edges_; }
+  void set_show_poor_tet_markers(bool enabled);
+  bool show_poor_tet_markers() const { return show_poor_tet_markers_; }
+  std::size_t poor_tet_marker_vertex_count() const { return poor_tet_marker_verts_; }
   std::size_t volume_edge_vertex_count() const { return tet_wire_data_.size() / 9; }
   void set_dark_theme(bool dark);
   void set_bg_preset(ViewportBgPreset preset);
@@ -154,6 +157,7 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   void color_by_changed(ColorByMode mode);
   void clip_axis_changed(ClipAxis axis);
   void volume_edges_toggled(bool show);
+  void poor_tet_markers_toggled(bool show);
   void grid_toggled(bool show);
   void ortho_toggled(bool ortho);
   void measure_plane_changed(MeasurePlane plane);
@@ -242,6 +246,8 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   bool tet_slice_dirty_ = false;
   bool tet_wire_dirty_ = false;
   bool show_volume_edges_ = false;
+  bool show_poor_tet_markers_ = true;
+  std::size_t poor_tet_marker_verts_ = 0;
   bool show_graveyard_ = false;
   double graveyard_margin_ = 0.20;
   double graveyard_thickness_ = 5.0;

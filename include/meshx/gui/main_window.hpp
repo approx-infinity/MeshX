@@ -16,6 +16,7 @@
 #include <QProgressBar>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QSplitter>
 #include <QStackedWidget>
 #include <QStringList>
 #include <QTabWidget>
@@ -47,6 +48,8 @@
 
 namespace meshx::gui {
 
+class AgentBridge;
+
 class MainWindow : public QMainWindow {
   Q_OBJECT
  public:
@@ -70,7 +73,7 @@ class MainWindow : public QMainWindow {
   void run_from_step(StepId start_step);
   void set_workbench(WorkbenchMode mode);
   WorkbenchMode workbench() const { return app_state_.workbench(); }
-  SegmentedControl* workbench_switcher() const { return workbench_seg_; }
+  QComboBox* workbench_switcher() const { return workbench_combo_; }
   QStackedWidget* explorer_stack() const { return explorer_stack_; }
   QStackedWidget* pipeline_stack() const { return pipeline_stack_; }
   FemExplorerPanel* fem_explorer() const { return fem_explorer_; }
@@ -79,14 +82,21 @@ class MainWindow : public QMainWindow {
   QAction* act_verify_dagmc() const { return act_verify_; }
   QAction* act_export_dagmc() const { return act_export_; }
   QAction* act_fem_mesh() const { return act_fem_mesh_; }
-  QAction* act_fem_refine() const { return act_fem_refine_; }
   QAction* act_fem_verify() const { return act_fem_verify_; }
   QAction* act_fem_export() const { return act_fem_export_; }
   QAction* act_volume_edges() const { return act_vol_edges_; }
+  QAction* act_poor_markers() const { return act_poor_markers_; }
   QAction* act_delete() const { return act_delete_; }
   QAction* act_undo() const { return act_undo_; }
   QAction* act_redo() const { return act_redo_; }
   bool is_busy() const { return worker_ != nullptr; }
+  bool has_queued_commands() const { return !pending_commands_.isEmpty(); }
+  const api::Project& project() const { return project_; }
+  CommandDockWidget* command_dock() const { return command_dock_; }
+  AgentBridge* agent_bridge() const { return agent_bridge_; }
+  int watertight_state() const { return watertight_state_; }
+  int problem_errors() const { return problem_errors_; }
+  int problem_warnings() const { return problem_warnings_; }
   ViewportWidget* viewport() const { return viewport_; }
   const ProjectSnapshot& snapshot() const { return snapshot_; }
   const PipelineSettings& pipeline_settings() const { return settings_; }
@@ -99,6 +109,11 @@ class MainWindow : public QMainWindow {
   void push_metadata_undo(const QString& text,
                           std::function<void()> undo_fn,
                           std::function<void()> redo_fn);
+  QToolButton* cwd_button() const { return cwd_btn_; }
+  void update_cwd_indicator();
+
+ signals:
+  void async_task_finished(bool ok, const QString& err);
 
  protected:
   void closeEvent(QCloseEvent* event) override;
@@ -171,11 +186,16 @@ class MainWindow : public QMainWindow {
   void on_open_recipe();
   void on_export_python();
   void on_preferences();
+  void on_change_working_dir();
   void on_run_all();
   void on_fem_mesh();
   void on_fem_auto_refine();
   void on_fem_local_refine();
   void on_fem_verify();
+  bool try_execute_fem_command(const QString& cmd,
+                               const QStringList& toks,
+                               const QString& raw_cmd,
+                               bool from_console);
   void on_export_exodus();
   void on_export_vtu();
   void on_export_msh();
@@ -216,12 +236,12 @@ class MainWindow : public QMainWindow {
   QDockWidget* cmd_dock_ = nullptr;
   QStackedWidget* explorer_stack_ = nullptr;
   QStackedWidget* pipeline_stack_ = nullptr;
+  QSplitter* right_split_ = nullptr;
   QTabWidget* explorer_tabs_ = nullptr;
   FemExplorerPanel* fem_explorer_ = nullptr;
   FemPipelinePanel* fem_pipeline_ = nullptr;
-  SegmentedControl* workbench_seg_ = nullptr;
+  QComboBox* workbench_combo_ = nullptr;
   QAction* act_fem_mesh_ = nullptr;
-  QAction* act_fem_refine_ = nullptr;
   QAction* act_fem_verify_ = nullptr;
   QAction* act_fem_export_ = nullptr;
   QAction* act_wb_dagmc_ = nullptr;
@@ -233,6 +253,7 @@ class MainWindow : public QMainWindow {
   MaterialsPanel* materials_panel_ = nullptr;
   PropertiesPanel* props_panel_ = nullptr;
   CommandDockWidget* command_dock_ = nullptr;
+  AgentBridge* agent_bridge_ = nullptr;
   QMenu* recent_menu_ = nullptr;
   QButtonGroup* pick_group_ = nullptr;
   QToolButton* btn_pick_mouse_ = nullptr;
@@ -261,8 +282,10 @@ class MainWindow : public QMainWindow {
   Toast* toast_ = nullptr;
   QProgressBar* progress_bar_ = nullptr;
   QToolButton* cancel_btn_ = nullptr;
+  QToolButton* cwd_btn_ = nullptr;
 
   // Shared menu & toolbar actions (GUI-2.4)
+  QToolBar* main_toolbar_ = nullptr;
   QAction* act_import_ = nullptr;
   QAction* act_open_proj_ = nullptr;
   QAction* act_save_proj_ = nullptr;
@@ -279,6 +302,7 @@ class MainWindow : public QMainWindow {
   QAction* act_wire_ = nullptr;
   QAction* act_xray_ = nullptr;
   QAction* act_vol_edges_ = nullptr;
+  QAction* act_poor_markers_ = nullptr;
   QAction* act_grid_ = nullptr;
   QAction* act_ortho_ = nullptr;
   QAction* act_theme_ = nullptr;

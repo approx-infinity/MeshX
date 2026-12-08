@@ -60,9 +60,12 @@ enum class IconId {
   FemNodeSets,
   FemSizing,
   FemSurface,
+  FemMesh,
+  FemRefine,
+  PoorMarkers,
 };
 
-// Render and cache a crisp, HiDPI 24x24 vector icon in the requested stroke color.
+// Render and cache a crisp, multi-DPI vector icon in the requested foreground ink color.
 QIcon make_icon(IconId id, const QColor& color, int size = 20);
 
 }  // namespace meshx::gui

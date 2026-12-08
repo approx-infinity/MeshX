@@ -14,7 +14,7 @@ namespace {
 void print_usage() {
   std::fprintf(stderr,
                "Usage:\n"
-               "  meshx inspect <cad-file>\n"
+               "  meshx inspect <cad-file> [--json]\n"
                "  meshx convert <in-cad> <out.h5m> [--material glob=mat] "
                "[--deflection d] [--mesher occt|gmsh] [--gmsh-algo2d N] [--gmsh-algo3d N] [--threads N] [--volume-tets] "
                "[--overlaps error|ignore|priority|split] "
@@ -29,13 +29,39 @@ void print_usage() {
                "[--vol id=mat]\n");
 }
 
-int cmd_inspect(const char* path) {
+int cmd_inspect(int argc, char** argv) {
+  if (argc < 3) {
+    print_usage();
+    return 2;
+  }
+  const char* path = nullptr;
+  bool as_json = false;
+  for (int i = 2; i < argc; ++i) {
+    const std::string_view arg(argv[i]);
+    if (arg == "--json") {
+      as_json = true;
+    } else if (!path) {
+      path = argv[i];
+    } else {
+      print_usage();
+      return 2;
+    }
+  }
+  if (!path) {
+    print_usage();
+    return 2;
+  }
   auto res = inspect_file(path);
   if (res.is_err()) {
     std::fprintf(stderr, "Error: %s\n", res.error().message.c_str());
     return 1;
   }
   const auto& s = res.value();
+  if (as_json) {
+    const std::string json = inspect_to_json(s);
+    std::fwrite(json.data(), 1, json.size(), stdout);
+    return 0;
+  }
   std::printf("File:   %s\nFormat: %s\n", s.filepath.c_str(), s.format.c_str());
   std::printf("Units:  %s (source: %s, scale: %.6g)\n",
               s.working_unit.c_str(), s.source_unit.c_str(), s.unit_scale);
@@ -251,7 +277,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string_view cmd(argv[1]);
-  if (cmd == "inspect" && argc >= 3) return cmd_inspect(argv[2]);
+  if (cmd == "inspect") return cmd_inspect(argc, argv);
   if (cmd == "convert") return cmd_convert(argc, argv);
   if (cmd == "fem-convert") return cmd_fem_convert(argc, argv);
   if (cmd == "run" && argc >= 3) return cmd_run(argv[2]);

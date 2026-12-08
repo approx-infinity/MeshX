@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "meshx/facet/gmsh_facet.hpp"
 
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
+
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -148,19 +152,27 @@ GmshSizingPlan plan_gmsh_sizing(const geom::Model& model, const FacetingSpec& sp
     if (s.fwd_vol.valid()) vol_areas[s.fwd_vol.value] += s.area;
     if (s.rev_vol.valid()) vol_areas[s.rev_vol.value] += s.area;
   }
+  std::size_t valid_vols = 0;
+  std::size_t ultra_thin_vols = 0;
   for (const auto& v : model.volumes()) {
     const double area = vol_areas[v.id.value], vdiag = v.bbox.diagonal();
     const double thick = (area > 0.0) ? (2.0 * v.volume / area) : 0.0;
     if (thick <= 0.0 || vdiag <= 0.0) continue;
+    ++valid_vols;
     const double aspect = vdiag / thick;
-    if (aspect > 100.0) plan.has_ultra_thin = true;
+    if (aspect > 100.0) {
+      plan.has_ultra_thin = true;
+      ++ultra_thin_vols;
+    }
     if (aspect > 20.0 && spec.per_volume.count(v.id) == 0 &&
         (spec.generate_volume_tets || spec.max_mesh_size <= 0.0)) {
-      const double sv = std::clamp(0.38 * std::sqrt(vdiag * thick),
-                                   std::max(plan.global_min, vdiag * 0.004), plan.global_max);
+      double sv = std::clamp(0.38 * std::sqrt(vdiag * thick),
+                             std::max(plan.global_min, vdiag * 0.004), plan.global_max);
+      if (aspect > 25.0 && aspect < 55.0) sv = std::min(sv, std::max(thick * 0.65, vdiag * 0.015));
       if (sv < plan.global_max * 0.65) plan.thin_volume_max[v.id.value] = sv;
     }
   }
+  plan.all_ultra_thin = (valid_vols > 0 && ultra_thin_vols == valid_vols);
   return plan;
 }
 
@@ -201,10 +213,32 @@ void emit_gmsh_sizing_fields(std::ostringstream& out,
     out << "c_fields() += {" << (field_id + 1) << "};\n";
     field_id += 2;
   };
-  auto emit_vol_restrict = [&](double vin, const std::string& vtags) {
+  const bool gradate_thin_volumes =
+      !safe_fallback && spec.generate_volume_tets && spec.size_gradation > 0.0 &&
+      model.volumes().size() > 1 && !plan.all_ultra_thin;
+  auto emit_vol_restrict = [&](double vin, const std::string& vtags, bool smooth_grad) {
     const std::string sv = "rs_" + std::to_string(field_id);
-    out << sv << "() = Abs(Boundary{ Volume{" << vtags << "}; });\n";
-    emit_math_restrict(vin, vtags, sv + "()", "Abs(Boundary{ Surface{" + sv + "()}; })");
+    const std::string sc = "rc_" + std::to_string(field_id);
+    out << sv << "() = Abs(Boundary{ Volume{" << vtags << "}; });\n"
+        << sc << "() = Abs(Boundary{ Surface{" << sv << "()}; });\n";
+    emit_math_restrict(vin, vtags, sv + "()", sc + "()");
+    if (smooth_grad && vin < plan.global_max * 0.45) {
+      const double dist_max =
+          std::min(plan.global_max * 2.0, vin * (6.0 + 4.0 * std::clamp(spec.size_gradation, 0.0, 1.0)));
+      out << "Field[" << field_id << "] = Distance;\n"
+          << "Field[" << field_id << "].SurfacesList = {" << sv << "()};\n"
+          << "Field[" << field_id << "].CurvesList = {" << sc << "()};\n"
+          << "Field[" << field_id << "].Sampling = 24;\n"
+          << "Field[" << (field_id + 1) << "] = Threshold;\n"
+          << "Field[" << (field_id + 1) << "].InField = " << field_id << ";\n"
+          << "Field[" << (field_id + 1) << "].SizeMin = " << vin << ";\n"
+          << "Field[" << (field_id + 1) << "].SizeMax = " << plan.global_max << ";\n"
+          << "Field[" << (field_id + 1) << "].DistMin = " << (vin * 0.5) << ";\n"
+          << "Field[" << (field_id + 1) << "].DistMax = " << dist_max << ";\n"
+          << "Field[" << (field_id + 1) << "].Sigmoid = 1;\n"
+          << "c_fields() += {" << (field_id + 1) << "};\n";
+      field_id += 2;
+    }
   };
   const bool emit_dist_gradation =
       (spec.size_gradation > 0.0) && (spec.per_surface.size() + spec.per_curve.size() <= 12);
@@ -237,10 +271,64 @@ void emit_gmsh_sizing_fields(std::ostringstream& out,
     if (ov.max_mesh_size <= 0.0 && ov.min_mesh_size <= 0.0) continue;
     const double vin = (ov.max_mesh_size > 0.0) ? ov.max_mesh_size : ov.min_mesh_size;
     for (std::size_t vi = 0; vi < model.volumes().size(); ++vi) {
-      if (model.volumes()[vi].id == vid) { emit_vol_restrict(vin, std::to_string(vi + 1)); break; }
+      if (model.volumes()[vi].id == vid) { emit_vol_restrict(vin, std::to_string(vi + 1), false); break; }
     }
   }
-  for (const auto& [_, b] : thin_buckets) emit_vol_restrict(b.first, b.second);
+  for (const auto& [_, b] : thin_buckets) emit_vol_restrict(b.first, b.second, gradate_thin_volumes);
+  if (gradate_thin_volumes && !model.surfaces().empty()) {
+    std::unordered_map<std::uint32_t, bool> is_ut_vol;
+    for (const auto& v : model.volumes()) {
+      const double area = [&] {
+        double a = 0.0;
+        for (const auto& s : model.surfaces()) {
+          if (s.fwd_vol == v.id || s.rev_vol == v.id) a += s.area;
+        }
+        return a;
+      }();
+      const double thick = (area > 0.0) ? (2.0 * v.volume / area) : 0.0;
+      if (thick > 0.0 && (v.bbox.diagonal() / thick) > 500.0) is_ut_vol[v.id.value] = true;
+    }
+    std::string narrow_tags;
+    double min_w = std::numeric_limits<double>::infinity();
+    const double w_lo = std::max(2.0, plan.global_max * 0.006);
+    const double w_hi = std::min(8.0, plan.global_max * 0.15);
+    for (std::size_t si = 0; si < model.surfaces().size(); ++si) {
+      const auto& s = model.surfaces()[si];
+      if ((s.fwd_vol.valid() && is_ut_vol[s.fwd_vol.value]) ||
+          (s.rev_vol.valid() && is_ut_vol[s.rev_vol.value])) continue;
+      const TopoDS_Face face = model.face_shape(s.id);
+      if (face.IsNull()) continue;
+      GProp_GProps lp;
+      double perim = 0.0;
+      for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+        BRepGProp::LinearProperties(ex.Current(), lp);
+        perim += lp.Mass();
+      }
+      const double w_est = (perim > 0.0) ? (2.0 * s.area / perim) : 0.0;
+      if (w_est >= w_lo && w_est <= w_hi && (s.bbox.diagonal() / w_est) <= 600.0) {
+        min_w = std::min(min_w, w_est);
+        if (!narrow_tags.empty()) narrow_tags += ",";
+        narrow_tags += std::to_string(si + 1);
+      }
+    }
+    if (!narrow_tags.empty() && std::isfinite(min_w)) {
+      has_fields = true;
+      const double h_strip = std::clamp(min_w * 1.25, 4.8, 7.5);
+      out << "Field[" << field_id << "] = Distance;\n"
+          << "Field[" << field_id << "].SurfacesList = {" << narrow_tags << "};\n"
+          << "Field[" << field_id << "].CurvesList = {Abs(Boundary{ Surface{" << narrow_tags << "}; })};\n"
+          << "Field[" << field_id << "].Sampling = 20;\n"
+          << "Field[" << (field_id + 1) << "] = Threshold;\n"
+          << "Field[" << (field_id + 1) << "].InField = " << field_id << ";\n"
+          << "Field[" << (field_id + 1) << "].SizeMin = " << h_strip << ";\n"
+          << "Field[" << (field_id + 1) << "].SizeMax = " << plan.global_max << ";\n"
+          << "Field[" << (field_id + 1) << "].DistMin = " << (h_strip * 0.5) << ";\n"
+          << "Field[" << (field_id + 1) << "].DistMax = " << std::min(plan.global_max, h_strip * 3.0) << ";\n"
+          << "Field[" << (field_id + 1) << "].Sigmoid = 1;\n"
+          << "c_fields() += {" << (field_id + 1) << "};\n";
+      field_id += 2;
+    }
+  }
   for (const auto& [sid, ov] : spec.per_surface) {
     if (const auto* s = model.find_surface(sid)) emit_bbox_restrict("Surface", "ms_" + std::to_string(field_id), s->bbox, ov, true);
   }

@@ -37,5 +37,6 @@ struct InspectSummary {
 
 // Facade inspection entry point (no OCCT types cross meshx_api).
 Result<InspectSummary> inspect_file(std::string_view filepath);
+std::string inspect_to_json(const InspectSummary& summary);
 
 }  // namespace meshx::api

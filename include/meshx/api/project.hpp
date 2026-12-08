@@ -155,8 +155,8 @@ struct FemMeshSpec {
   double max_mesh_size = 0.0;
   double deflection = 0.0;
   double angular_deg = 15.0;
-  int gmsh_algorithm_2d = 5;
-  int gmsh_algorithm_3d = 10;
+  int gmsh_algorithm_2d = 6;
+  int gmsh_algorithm_3d = 1;
   int gmsh_threads = 4;
   bool curvature_sizing = true;
   double size_gradation = 1.0;

@@ -38,6 +38,7 @@ struct ViewportVertexBuffers {
   std::vector<float> tri_quality;    // 1 float/tri: normalized aspect-ratio heat [0..1]
   std::vector<float> feature_edges;  // 9 floats/vert: surface boundary + sharp dihedral edges (GUI-4.3)
   std::vector<float> open_edges;     // 9 floats/vert: red open edges + diagnostic issue crosshairs
+  std::size_t poor_tet_marker_verts = 0;  // trailing vertices in open_edges belonging to kind==3 poor-tet markers
   BBox bbox;
 };
 

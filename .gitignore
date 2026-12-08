@@ -38,6 +38,8 @@ GUI.md
 fem_plan.md
 
 # Generated test/benchmark/OpenMC artifacts
+benchmarks/tokamak_comparison/artifacts/
+benchmarks/tokamak_comparison/results/
 *.h5
 *.h5m
 *.vtk

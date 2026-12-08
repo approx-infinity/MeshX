@@ -15,6 +15,7 @@
 #include <QStatusBar>
 #include <QUndoCommand>
 
+#include "meshx/gui/agent_bridge.hpp"
 #include "meshx/gui/command_exec.hpp"
 #include "meshx/gui/ui_components.hpp"
 
@@ -103,18 +104,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   app_state_.set_workbench(saved_wb);
   sync_workbench_ui(saved_wb);
   if (settings.contains("geometry")) restoreGeometry(settings.value("geometry").toByteArray());
-  if (settings.contains("windowState_v8")) restoreState(settings.value("windowState_v8").toByteArray());
-  else reset_workspace_layout();
+  if (settings.contains("windowState_v10")) {
+    restoreState(settings.value("windowState_v10").toByteArray());
+    if (right_split_ && settings.contains("rightSplitter_v10")) right_split_->restoreState(settings.value("rightSplitter_v10").toByteArray());
+  } else reset_workspace_layout();
   refresh_volume_tree();
   refresh_pipeline_cards();
   update_status_badges();
+  agent_bridge_ = new AgentBridge(this, this);
 }
 
 MainWindow::~MainWindow() {
-  if (worker_) {
-    worker_->request_cancel();
-    worker_->wait();
-  }
+  if (worker_) { worker_->request_cancel(); worker_->wait(); }
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
@@ -131,7 +132,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   settings.setValue("theme", theme_ == ThemeMode::Dark ? "dark" : "light");
   settings.setValue("workbench", app_state_.workbench() == WorkbenchMode::Fem ? "fem" : "dagmc");
   settings.setValue("geometry", saveGeometry());
-  settings.setValue("windowState_v8", saveState());
+  settings.setValue("windowState_v10", saveState());
+  if (right_split_) settings.setValue("rightSplitter_v10", right_split_->saveState());
   QMainWindow::closeEvent(event);
 }
 
@@ -212,6 +214,7 @@ void MainWindow::run_async_task(const QString& label,
             refresh_pipeline_cards();
             if (ok) run_next_queued_command();
             else pending_commands_.clear();
+            emit async_task_finished(ok, err);
           });
   worker_->start();
 }
@@ -430,6 +433,7 @@ void MainWindow::update_status_badges() {
     else if (watertight_state_ == 0) watertight_badge_->set_status("Watertight: No", "error");
     else watertight_badge_->set_status("Unverified", "muted");
   }
+  update_cwd_indicator();
 }
 
 void MainWindow::mark_dirty(bool dirty) { setWindowModified(dirty); }

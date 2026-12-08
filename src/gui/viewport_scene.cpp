@@ -314,7 +314,7 @@ ViewportVertexBuffers build_scene_buffers(
     push_line_vert(out.open_edges, p1, Rgb{0.98f, 0.10f, 0.10f});
   }
   const double mrad = std::max(1e-3, out.bbox.diagonal() * 0.025);
-  for (const auto& m : mesh.issue_markers) {
+  auto push_marker = [&](const api::DiagnosticMarker& m) {
     const Rgb mc = (m.kind == 3)
                        ? Rgb{1.0f, 0.22f, 0.12f}
                        : (m.kind == 2 ? Rgb{0.96f, 0.12f, 0.85f}
@@ -323,6 +323,10 @@ ViewportVertexBuffers build_scene_buffers(
     push_line_vert(out.open_edges, {c.x - mrad, c.y, c.z}, mc); push_line_vert(out.open_edges, {c.x + mrad, c.y, c.z}, mc);
     push_line_vert(out.open_edges, {c.x, c.y - mrad, c.z}, mc); push_line_vert(out.open_edges, {c.x, c.y + mrad, c.z}, mc);
     push_line_vert(out.open_edges, {c.x, c.y, c.z - mrad}, mc); push_line_vert(out.open_edges, {c.x, c.y, c.z + mrad}, mc);
+  };
+  for (const auto& m : mesh.issue_markers) if (m.kind != 3) push_marker(m);
+  for (const auto& m : mesh.issue_markers) {
+    if (m.kind == 3) { push_marker(m); out.poor_tet_marker_verts += 6; }
   }
   return out;
 }

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QPushButton>
 #include <QScrollArea>
+#include <QTableWidget>
 
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepTools.hxx>
@@ -15,6 +17,8 @@
 
 #include "meshx/api/project.hpp"
 #include "meshx/fem/exodus_io.hpp"
+#include "meshx/gui/command_exec.hpp"
+#include "meshx/gui/diagnostics_panel.hpp"
 #include "meshx/gui/main_window.hpp"
 #include "meshx/gui/viewport_overlay.hpp"
 #include "meshx/gui/viewport_scene.hpp"
@@ -58,15 +62,13 @@ void test_workbench_switching_and_fem_slice() {
   }
 
   MainWindow win;
-  win.resize(1360, 840);
-  (void)win.grab();
-  QApplication::processEvents();
-
-  win.set_workbench(WorkbenchMode::Dagmc);
-  QApplication::processEvents();
+  win.resize(1360, 840); (void)win.grab(); QApplication::processEvents();
+  win.workbench_switcher()->setCurrentIndex(1); FEM_GUI_REQUIRE(win.workbench() == WorkbenchMode::Fem);
+  win.set_workbench(WorkbenchMode::Dagmc); QApplication::processEvents();
   FEM_GUI_REQUIRE(win.workbench() == WorkbenchMode::Dagmc);
   FEM_GUI_REQUIRE(win.properties_panel()->summary_units_text() == "cm (DAGMC)");
-  FEM_GUI_REQUIRE(win.properties_panel()->title_text() == "Inspector — Project Summary");
+  FEM_GUI_REQUIRE(win.properties_panel()->title_text() == "Inspector — Project Summary" &&
+                  win.properties_panel()->findChild<QFrame*>("InspectorCard") != nullptr);
   FEM_GUI_REQUIRE(win.explorer_stack()->currentIndex() == 0);
   FEM_GUI_REQUIRE(win.pipeline_stack()->currentIndex() == 0);
   FEM_GUI_REQUIRE(win.act_run_dagmc()->isVisible());
@@ -99,6 +101,8 @@ void test_workbench_switching_and_fem_slice() {
   FEM_GUI_REQUIRE(win.pipeline_stack()->currentIndex() == 1);
   FEM_GUI_REQUIRE(!win.act_run_dagmc()->isVisible());
   FEM_GUI_REQUIRE(win.act_fem_mesh()->isVisible());
+  FEM_GUI_REQUIRE(win.act_poor_markers() && win.act_poor_markers()->isChecked() && win.viewport()->show_poor_tet_markers());
+  win.act_poor_markers()->setChecked(false); FEM_GUI_REQUIRE(!win.viewport()->show_poor_tet_markers()); win.act_poor_markers()->setChecked(true);
   FEM_GUI_REQUIRE(win.snapshot().volumes.size() == 2);
   FEM_GUI_REQUIRE(win.app_state()->selection().volumes.count(1) == 1);
   FEM_GUI_REQUIRE(win.fem_explorer()->model_tree()->columnCount() == 2);
@@ -221,7 +225,8 @@ void test_workbench_switching_and_fem_slice() {
     // Partial RefinementRegion UI: visual mouse selection + Scope toggle + live preview count
     win.fem_pipeline()->local_target_mode_combo()->setCurrentIndex(1);
     auto* rw = win.fem_pipeline()->local_region_widget();
-    FEM_GUI_REQUIRE(rw != nullptr);
+    FEM_GUI_REQUIRE(rw != nullptr && !rw->paint_button()->icon().isNull() && !rw->lasso_button()->icon().isNull() &&
+                    !rw->zone_button()->icon().isNull() && !rw->erase_button()->icon().isNull());
     api::RefinementRegionInfo drawn;
     drawn.shape = 1;  // Box drawn visually with mouse
     drawn.center = {2.0, 2.0, 2.0};
@@ -444,28 +449,50 @@ void test_workbench_switching_and_fem_slice() {
                   std::abs(vc_home->yaw_deg - (-45.0f)) < 1e-3f);
 
   // Viewport background presets + custom hex color command
-  win.execute_command("bgcolor ocean", false);
-  FEM_GUI_REQUIRE(win.viewport()->bg_preset() == ViewportBgPreset::DeepOcean);
+  win.execute_command("bgcolor ocean", false); FEM_GUI_REQUIRE(win.viewport()->bg_preset() == ViewportBgPreset::DeepOcean);
   win.execute_command("bgcolor #2d3748", false);
-  FEM_GUI_REQUIRE(win.viewport()->bg_preset() == ViewportBgPreset::Custom);
-  FEM_GUI_REQUIRE(win.viewport()->custom_bg_color() == QColor("#2d3748"));
-  win.execute_command("bgcolor auto", false);
-  FEM_GUI_REQUIRE(win.viewport()->bg_preset() == ViewportBgPreset::Auto);
+  FEM_GUI_REQUIRE(win.viewport()->bg_preset() == ViewportBgPreset::Custom && win.viewport()->custom_bg_color() == QColor("#2d3748"));
+  win.execute_command("bgcolor auto", false); FEM_GUI_REQUIRE(win.viewport()->bg_preset() == ViewportBgPreset::Auto);
 
   // Delete all remaining volumes and verify empty viewport cleanup
-  win.execute_command("delete 1 2", false);
-  QApplication::processEvents();
-  FEM_GUI_REQUIRE(win.snapshot().volumes.empty());
-  FEM_GUI_REQUIRE(!win.snapshot().has_facets);
-
+  win.execute_command("delete 1 2", false); QApplication::processEvents();
+  FEM_GUI_REQUIRE(win.snapshot().volumes.empty() && !win.snapshot().has_facets);
   fs::remove_all(tmp);
 }
 
 }  // namespace
 
+void test_fem_diagnostics_quick_fixes() {
+  DiagnosticsPanel panel;
+  QString last_cmd;
+  QObject::connect(&panel, &DiagnosticsPanel::fix_action_requested, [&](const QString& cmd) { last_cmd = cmd; });
+  panel.set_issues({{"warning", "poor_tet_quality", 4, {1, 2, 3}, "Block 4 poor"},
+                    {"warning", "cad_mesh_volume_error", 8, {4, 5, 6}, "Block 8 vol err"},
+                    {"info", "thin_shell_aspect_ratio", 5, {7, 8, 9}, "Thin shell 5"},
+                    {"error", "missing_volume_tets", 2, {0, 0, 0}, "Missing tets"}});
+  auto* tbl = panel.findChild<QTableWidget*>();
+  FEM_GUI_REQUIRE(tbl && tbl->rowCount() == 4);
+  auto btn = [&](int r) { return qobject_cast<QPushButton*>(tbl->cellWidget(r, 5)); };
+  FEM_GUI_REQUIRE(btn(0)->text() == "Auto-Refine Block" && btn(0)->isEnabled());
+  FEM_GUI_REQUIRE(btn(1)->text() == "Refine Block" && btn(1)->isEnabled());
+  FEM_GUI_REQUIRE(btn(2)->text() == "Info Only" && !btn(2)->isEnabled());
+  FEM_GUI_REQUIRE(btn(3)->text() == "Remesh 3D FEM" && btn(3)->isEnabled());
+  btn(0)->click(); FEM_GUI_REQUIRE(last_cmd == "fem_local_refine 4");
+  btn(1)->click(); FEM_GUI_REQUIRE(last_cmd == "fem_local_refine 8");
+  btn(3)->click(); FEM_GUI_REQUIRE(last_cmd == "fem_mesh");
+  FEM_GUI_REQUIRE(known_command_names().contains("fem_local_refine") && known_command_names().contains("fem_refine"));
+  QStringList batch_cmds;
+  QObject::connect(&panel, &DiagnosticsPanel::fix_all_requested, [&](const QStringList& cmds) { batch_cmds = cmds; });
+  for (auto* b : panel.findChildren<QPushButton*>()) {
+    if (b->text() == "Fix All (3)") { b->click(); break; }
+  }
+  FEM_GUI_REQUIRE(batch_cmds == QStringList({"fem_mesh", "fem_local_refine 4 8"}));
+}
+
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
   test_workbench_switching_and_fem_slice();
+  test_fem_diagnostics_quick_fixes();
   std::cout << "test_fem_gui: all checks passed\n";
   return 0;
 }

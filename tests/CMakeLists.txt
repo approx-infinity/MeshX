@@ -137,6 +137,13 @@ if(Python3_FOUND)
   set_tests_properties(python_api_tests PROPERTIES
     ENVIRONMENT "${_py_test_env}"
   )
+
+  add_test(NAME mcp_server_tests
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/python/test_mcp_server.py
+  )
+  set_tests_properties(mcp_server_tests PROPERTIES
+    ENVIRONMENT "${_py_test_env};MESHX_CLI=$<TARGET_FILE:meshx>"
+  )
 endif()
 
 if(MESHX_WITH_GUI)
@@ -152,6 +159,13 @@ if(MESHX_WITH_GUI)
   target_include_directories(test_fem_gui SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
   add_test(NAME fem_gui_tests COMMAND test_fem_gui)
   set_tests_properties(fem_gui_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+  )
+
+  add_executable(test_agent_bridge gui/test_agent_bridge.cpp)
+  target_link_libraries(test_agent_bridge PRIVATE meshx_gui_lib meshx_warnings)
+  add_test(NAME agent_bridge_tests COMMAND test_agent_bridge)
+  set_tests_properties(agent_bridge_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
   )
 endif()

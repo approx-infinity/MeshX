@@ -5,7 +5,7 @@
 Checks:
 1. Every .hpp and .cpp file is <= 500 lines.
 2. Every source file starts with an SPDX-License-Identifier header.
-3. Library include layering follows the one-way DAG in AGENT.md.
+3. Library include layering follows the one-way DAG in AGENTS.md.
 """
 
 from pathlib import Path

@@ -147,6 +147,7 @@ inline bool try_splice_local_component(const geom::Model& model,
     r.scope_surfaces = std::move(ss);
   }
   AutoRefineOptions sub_opts = aopts;
+  sub_opts.initial_mesh = nullptr;
   sub_opts.target_volumes.clear();
   for (auto v : aopts.target_volumes) {
     if (orig_to_sub_vid.count(v.value)) sub_opts.target_volumes.push_back(VolumeId{orig_to_sub_vid[v.value]});

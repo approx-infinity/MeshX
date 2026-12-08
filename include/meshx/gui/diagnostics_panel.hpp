@@ -13,6 +13,8 @@
 
 #include "meshx/api/project.hpp"
 
+class QPushButton;
+
 namespace meshx::gui {
 
 // Filterable Problems table with severity icons, entity selection, and one-click fixes (GUI-5.3).
@@ -22,11 +24,13 @@ class DiagnosticsPanel : public QWidget {
   explicit DiagnosticsPanel(QWidget* parent = nullptr);
 
   void set_issues(const std::vector<api::IssueSummary>& issues);
+  QStringList collect_fix_all_commands() const;
 
  signals:
   void issue_activated(std::uint32_t entity_id, Vec3 location);
   void select_entity_requested(std::uint32_t entity_id);
   void fix_action_requested(const QString& command);
+  void fix_all_requested(const QStringList& commands);
 
  private:
   void rebuild_table();
@@ -34,6 +38,7 @@ class DiagnosticsPanel : public QWidget {
   std::vector<api::IssueSummary> issues_;
   QComboBox* sev_filter_ = nullptr;
   QLineEdit* search_edit_ = nullptr;
+  QPushButton* fix_all_btn_ = nullptr;
   QTableWidget* table_ = nullptr;
 };
 

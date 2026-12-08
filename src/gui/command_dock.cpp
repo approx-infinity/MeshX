@@ -200,10 +200,13 @@ CommandDockWidget::CommandDockWidget(QWidget* parent) : QWidget(parent) {
           &CommandDockWidget::diagnostic_activated);
   connect(diagnostics_, &DiagnosticsPanel::fix_action_requested, this,
           &CommandDockWidget::command_requested);
+  connect(diagnostics_, &DiagnosticsPanel::fix_all_requested, this,
+          &CommandDockWidget::script_requested);
   diag_tab_idx_ = tabs_->addTab(diagnostics_, "Problems (0)");
 
   // 3. Script tab (supports Python CadQuery/Paramak scripts and meshx CLI workflows)
-  auto* script_page = new QWidget(tabs_);
+  script_page_ = new QWidget(tabs_);
+  auto* script_page = script_page_;
   auto* s_lay = new QVBoxLayout(script_page);
   s_lay->setContentsMargins(4, 4, 4, 4);
   auto* s_bar = new QHBoxLayout();
@@ -237,21 +240,7 @@ CommandDockWidget::CommandDockWidget(QWidget* parent) : QWidget(parent) {
     return kPyRe.match(text).hasMatch();
   };
 
-  connect(btn_run, &QPushButton::clicked, this, [this, looks_like_python] {
-    const QString text = script_editor_->toPlainText();
-    if (text.trimmed().isEmpty()) return;
-    const QString mode = script_mode_combo_ ? script_mode_combo_->currentData().toString() : "auto";
-    if (mode == "python" || (mode == "auto" && looks_like_python(text))) {
-      emit python_script_requested(text);
-      return;
-    }
-    QStringList cmds;
-    for (const QString& line : text.split('\n')) {
-      const QString trimmed = line.trimmed();
-      if (!trimmed.isEmpty() && !trimmed.startsWith('#')) cmds.append(trimmed);
-    }
-    if (!cmds.isEmpty()) emit script_requested(cmds);
-  });
+  connect(btn_run, &QPushButton::clicked, this, &CommandDockWidget::trigger_run_script);
   connect(btn_open, &QPushButton::clicked, this, [this] {
     const QString path = open_file_dialog(
         this, "Open Script", "Scripts (*.py *.mx *.txt *.jou);;Python CAD (*.py);;All Files (*)");
@@ -312,6 +301,12 @@ CommandDockWidget::CommandDockWidget(QWidget* parent) : QWidget(parent) {
   h_lay->addWidget(history_list_, 1);
   tabs_->addTab(hist_page, "History");
 
+  terminal_panel_ = new TerminalPanel(tabs_);
+  tabs_->addTab(terminal_panel_, "Terminal");
+  connect(tabs_, &QTabWidget::currentChanged, this, [this](int idx) {
+    if (tabs_ && tabs_->widget(idx) == terminal_panel_) terminal_panel_->ensure_started();
+  });
+
   auto history_text = [this] {
     QStringList lines;
     for (int i = 0; i < history_list_->count(); ++i) lines.append(history_list_->item(i)->text());
@@ -322,6 +317,7 @@ CommandDockWidget::CommandDockWidget(QWidget* parent) : QWidget(parent) {
     if (cur == script_page) QApplication::clipboard()->setText(script_editor_->toPlainText());
     else if (cur == error_view_) QApplication::clipboard()->setText(error_view_->toPlainText());
     else if (cur == hist_page) QApplication::clipboard()->setText(history_text());
+    else if (cur == terminal_panel_) QApplication::clipboard()->setText(terminal_panel_->selected_or_all_text());
     else QApplication::clipboard()->setText(repl_->toPlainText());
   });
   connect(btn_clear, &QToolButton::clicked, this, [this, script_page, hist_page] {
@@ -329,20 +325,23 @@ CommandDockWidget::CommandDockWidget(QWidget* parent) : QWidget(parent) {
     if (cur == script_page) script_editor_->clear();
     else if (cur == error_view_) error_view_->clear();
     else if (cur == hist_page) { history_list_->clear(); history_combo_->clear(); }
+    else if (cur == terminal_panel_) terminal_panel_->clear_terminal();
     else repl_->clear_console();
   });
   connect(btn_save_log, &QToolButton::clicked, this, [this, script_page, hist_page, btn_save, history_text] {
     QWidget* cur = tabs_->currentWidget();
     if (cur == script_page) { btn_save->click(); return; }
     const QString def = (cur == error_view_) ? "meshx_errors.log"
-                      : ((cur == hist_page) ? "meshx_history.mx" : "meshx_console.log");
+                      : ((cur == hist_page) ? "meshx_history.mx"
+                      : ((cur == terminal_panel_) ? "meshx_terminal.log" : "meshx_console.log"));
     const QString path = save_file_dialog(this, "Save Tab Content", def, "Log / Script (*.log *.txt *.mx)");
     if (path.isEmpty()) return;
     QFile f(path);
     if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
       QTextStream out(&f);
       out << (cur == error_view_ ? error_view_->toPlainText()
-                                 : (cur == hist_page ? history_text() : repl_->toPlainText()));
+                                 : (cur == hist_page ? history_text()
+                                 : (cur == terminal_panel_ ? terminal_panel_->transcript_text() : repl_->toPlainText())));
     }
   });
   connect(btn_hide, &QToolButton::clicked, this, &CommandDockWidget::close_requested);
@@ -382,6 +381,46 @@ void CommandDockWidget::echo_command(const QString& cmd, bool ok) {
     history_combo_->insertItem(0, cmd);
   }
   repl_->append_output(ts_prefix(ok ? "OK" : "FAIL") + "Finished Command: " + cmd);
+}
+
+QString CommandDockWidget::script_text() const {
+  return script_editor_ ? script_editor_->toPlainText() : QString();
+}
+
+QString CommandDockWidget::script_mode() const {
+  return script_mode_combo_ ? script_mode_combo_->currentData().toString() : QStringLiteral("auto");
+}
+
+void CommandDockWidget::set_script_text(const QString& text, const QString& mode) {
+  if (script_editor_) script_editor_->setPlainText(text);
+  if (script_mode_combo_ && !mode.isEmpty()) {
+    const int idx = script_mode_combo_->findData(mode.toLower());
+    if (idx >= 0) script_mode_combo_->setCurrentIndex(idx);
+  }
+}
+
+void CommandDockWidget::show_script_tab() {
+  if (tabs_ && script_page_) tabs_->setCurrentWidget(script_page_);
+}
+
+void CommandDockWidget::trigger_run_script() {
+  if (!script_editor_) return;
+  const QString text = script_editor_->toPlainText();
+  if (text.trimmed().isEmpty()) return;
+  static const QRegularExpression kPyRe(
+      R"((?:^|\n)\s*(?:import\s+(?:cadquery|paramak|build123d|OCP|math|numpy)\b|from\s+(?:cadquery|paramak|build123d|OCP)\b|def\s+\w+\s*\(|class\s+\w+|show_object\s*\(|\w+\s*=\s*))");
+  const QString mode = script_mode();
+  if (mode == QStringLiteral("python") ||
+      (mode == QStringLiteral("auto") && kPyRe.match(text).hasMatch())) {
+    emit python_script_requested(text);
+    return;
+  }
+  QStringList cmds;
+  for (const QString& line : text.split('\n')) {
+    const QString trimmed = line.trimmed();
+    if (!trimmed.isEmpty() && !trimmed.startsWith('#')) cmds.append(trimmed);
+  }
+  if (!cmds.isEmpty()) emit script_requested(cmds);
 }
 
 }  // namespace meshx::gui

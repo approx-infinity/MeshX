@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """meshx Python API — simple, readable wrapper over libmeshx_c."""
 
+from .gui_bridge import GuiClient, connect_gui, discover_gui_sessions
 from .project import (
     FemQualityReport,
     Project,
@@ -10,6 +11,8 @@ from .project import (
     from_build123d,
     from_cadquery,
     from_paramak,
+    discover_python_cad_envs,
+    inspect_file,
     is_gmsh_available,
     retag,
     run_recipe,
@@ -18,13 +21,18 @@ from .project import (
 
 __all__ = [
     "FemQualityReport",
+    "GuiClient",
     "Project",
     "VerifyReport",
     "VolumeInfo",
+    "connect_gui",
+    "discover_gui_sessions",
+    "discover_python_cad_envs",
     "from_brep_bytes",
     "from_build123d",
     "from_cadquery",
     "from_paramak",
+    "inspect_file",
     "is_gmsh_available",
     "retag",
     "run_recipe",

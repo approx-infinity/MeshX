@@ -288,7 +288,66 @@ def test_volume_rename_and_material_mapping():
         print("Volume rename & material mapping tests PASSED!")
 
 
+def test_agent_c_api_extensions():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        off_path = tmp_dir / "cube.off"
+        off_path.write_text(
+            "OFF\n8 6 0\n"
+            "0 0 0\n2 0 0\n2 2 0\n0 2 0\n"
+            "0 0 2\n2 0 2\n2 2 2\n0 2 2\n"
+            "4 0 3 2 1\n4 4 5 6 7\n4 0 1 5 4\n"
+            "4 2 3 7 6\n4 0 4 7 3\n4 1 2 6 5\n",
+            encoding="utf-8",
+        )
+        inspected = meshx.inspect_file(off_path)
+        assert inspected["volume_count"] == 1
+        assert inspected["surface_count"] >= 1
+        assert inspected["bbox"]["min"] == [0.0, 0.0, 0.0]
+
+        p = meshx.Project(units="cm").import_cad(off_path)
+        cp = p.capture_checkpoint()
+        assert p.assign_material_by_glob("*", "steel") == 1
+        st = p.state_dict()
+        assert st["volumes"][0]["material"] == "steel"
+        assert len(st["surfaces"]) == inspected["surface_count"]
+        assert st["has_facets"] is True
+
+        ver = p.verify_details(ray_samples=200, overlap_samples=100, require_materials=True)
+        assert ver["passed"] is True
+        assert ver["watertight"] is True
+        assert isinstance(ver["issues"], list)
+
+        # OpenMC check works whether OpenMC is installed or raises a structured error
+        try:
+            omc = p.verify_openmc(particles=100, volume_samples=500)
+            assert "openmc_available" in omc and "passed" in omc
+        except RuntimeError as exc:
+            assert "OpenMC" in str(exc)
+
+        # Delete & restore via checkpoint
+        assert p.delete_volumes([1]) == 1
+        assert len(p.volumes) == 0
+        p.restore_checkpoint(cp)
+        assert len(p.volumes) == 1
+        assert p.state_dict()["volumes"][0]["material"] == ""
+        assert p.assign_material_by_glob("*", "steel") == 1
+
+        # Save & reload into a fresh Project
+        proj_dir = tmp_dir / "saved_proj"
+        p.save(proj_dir)
+        p2 = meshx.Project(units="cm").load(proj_dir)
+        assert len(p2.volumes) == 1
+        assert p2.state_dict()["volumes"][0]["material"] == "steel"
+
+        # Python CAD environment discovery returns valid list of dicts
+        envs = meshx.discover_python_cad_envs()
+        assert isinstance(envs, list)
+        print("Agent C API extensions tests PASSED!")
+
+
 if __name__ == "__main__":
     test_end_to_end()
     test_cad_extract_and_unit_scaling()
     test_volume_rename_and_material_mapping()
+    test_agent_c_api_extensions()

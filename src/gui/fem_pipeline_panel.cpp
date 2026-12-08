@@ -95,7 +95,7 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
   lay->addWidget(cards_[0]);
 
   // 2. Heal
-  cards_[1] = new CollapsibleCard("2.", "Heal Geometry", true, panel);
+  cards_[1] = new CollapsibleCard("2.", "Heal Geometry", false, panel);
   auto* heal_form = make_form_layout();
   heal_tol_sb_ = new QDoubleSpinBox(cards_[1]);
   configure_field_spin(heal_tol_sb_);
@@ -110,7 +110,7 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
   lay->addWidget(cards_[1]);
 
   // 3. Imprint & Interfaces
-  cards_[2] = new CollapsibleCard("3.", "Imprint && Interfaces", true, panel);
+  cards_[2] = new CollapsibleCard("3.", "Imprint && Interfaces", false, panel);
   auto* imp_form = make_form_layout();
   overlap_cb_ = new QComboBox(cards_[2]);
   configure_compact_combo(overlap_cb_);
@@ -130,7 +130,7 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
   lay->addWidget(cards_[2]);
 
   // 4. Blocks, Sidesets & Nodesets
-  cards_[3] = new CollapsibleCard("4.", "Blocks, Sidesets && Nodesets", true, panel);
+  cards_[3] = new CollapsibleCard("4.", "Blocks, Sidesets && Nodesets", false, panel);
   auto* sets_hint = new QLabel("Configure blocks, sidesets & sizing fields in Explorer.", cards_[3]);
   sets_hint->setWordWrap(true);
   auto* btn_sync = new QPushButton("Sync Sets from CAD/BCs", cards_[3]);
@@ -159,17 +159,17 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
   gmsh_algorithm_2d_cb_ = new QComboBox(cards_[4]);
   configure_compact_combo(gmsh_algorithm_2d_cb_);
   for (const auto& [lbl, id] : std::initializer_list<std::pair<const char*, int>>{
-           {"Delaunay (5)", 5}, {"Frontal-Delaunay (6)", 6}, {"MeshAdapt (1)", 1}, {"Automatic (2)", 2}, {"BAMG (7)", 7}}) {
+           {"Frontal-Delaunay (6)", 6}, {"Delaunay (5)", 5}, {"MeshAdapt (1)", 1}, {"Automatic (2)", 2}, {"BAMG (7)", 7}}) {
     gmsh_algorithm_2d_cb_->addItem(lbl, id);
   }
-  gmsh_algorithm_2d_cb_->setToolTip("Gmsh 2D surface algorithm (Mesh.Algorithm). Try Frontal-Delaunay (6) on curved thin shells.");
+  gmsh_algorithm_2d_cb_->setToolTip("Gmsh 2D surface algorithm (Mesh.Algorithm). Frontal-Delaunay (6) gives isotropic curved surface triangles.");
   connect(gmsh_algorithm_2d_cb_, qOverload<int>(&QComboBox::currentIndexChanged),
           this, [this](int) { emit gmsh_algorithm_2d_changed(gmsh_algorithm_2d_cb_->currentData().toInt()); });
   gmsh_algorithm_3d_cb_ = new QComboBox(cards_[4]);
   configure_compact_combo(gmsh_algorithm_3d_cb_);
-  gmsh_algorithm_3d_cb_->addItem("HXT", 10);
-  gmsh_algorithm_3d_cb_->addItem("Delaunay", 1);
-  gmsh_algorithm_3d_cb_->setToolTip("Gmsh 3D tetrahedral algorithm (Mesh.Algorithm3D).");
+  gmsh_algorithm_3d_cb_->addItem("Delaunay (1)", 1);
+  gmsh_algorithm_3d_cb_->addItem("HXT (10)", 10);
+  gmsh_algorithm_3d_cb_->setToolTip("Gmsh 3D tetrahedral algorithm (Mesh.Algorithm3D). Delaunay (1) avoids corner slivers; HXT (10) maximizes raw speed.");
   connect(gmsh_algorithm_3d_cb_, qOverload<int>(&QComboBox::currentIndexChanged),
           this, [this](int) {
             emit gmsh_algorithm_3d_changed(gmsh_algorithm_3d_cb_->currentData().toInt());
@@ -207,64 +207,38 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
   mform->addRow("Min Size (0=auto):", min_size_sb_);
   mform->addRow("Max Size (0=auto):", max_size_sb_);
   mform->addRow("Boundary Extend:", gradation_sb_);
+  cur_elems_lbl_ = new QLabel("0 tets", cards_[4]);
+  mform->addRow("Current Tets:", cur_elems_lbl_);
   auto* btn_mesh = new QPushButton("Generate 3D FEM Mesh", cards_[4]);
   btn_mesh->setProperty("primary", true);
   connect(btn_mesh, &QPushButton::clicked, this, &FemPipelinePanel::mesh_requested);
-  cards_[4]->body_layout()->addLayout(mform);
-  cards_[4]->body_layout()->addWidget(curvature_cb_);
-  cards_[4]->body_layout()->addWidget(optimize_cb_);
-  cards_[4]->body_layout()->addWidget(btn_mesh);
-  lay->addWidget(cards_[4]);
-
-  // 6. Global Quality Audit & Global Auto-Refine
-  cards_[5] = new CollapsibleCard("6.", "Global Quality && Auto-Refine", false, panel);
-  auto* qform = make_form_layout();
-  min_sj_sb_ = new QDoubleSpinBox(cards_[5]);
-  configure_field_spin(min_sj_sb_);
-  min_sj_sb_->setRange(0.01, 0.90);
-  min_sj_sb_->setSingleStep(0.05);
-  min_sj_sb_->setValue(0.15);
-  max_iters_sb_ = new QSpinBox(cards_[5]);
-  configure_field_spin(max_iters_sb_);
-  max_iters_sb_->setRange(1, 10);
-  max_iters_sb_->setValue(4);
-  max_elements_sb_ = make_cap_spin(cards_[5], 50000, 2000000, "Unlimited");
-  cur_elems_lbl_ = new QLabel("0 tets", cards_[5]);
-  qform->addRow("Min Jacobian:", min_sj_sb_);
-  qform->addRow("Max Iters:", max_iters_sb_);
-  qform->addRow("Max Elements:", max_elements_sb_);
-  qform->addRow("Current Tets:", cur_elems_lbl_);
-
   auto* qbtns = new QHBoxLayout();
-  auto* btn_check = new QPushButton("Check Quality", cards_[5]);
-  auto* btn_refine = new QPushButton("Global Auto-Refine", cards_[5]);
-  btn_refine->setToolTip("Globally adapt the entire mesh within the Max Elements budget.");
+  auto* btn_check = new QPushButton("Check Quality", cards_[4]);
   connect(btn_check, &QPushButton::clicked, this, &FemPipelinePanel::verify_requested);
-  connect(btn_refine, &QPushButton::clicked, this, &FemPipelinePanel::auto_refine_requested);
-  qbtns->addWidget(btn_check);
-  qbtns->addWidget(btn_refine);
-
-  quality_lbl_ = new QLabel("Not yet audited.", cards_[5]);
-  quality_lbl_->setWordWrap(true);
-  btn_zoom_worst_ = new QPushButton("Zoom to Worst Tet", cards_[5]);
+  btn_zoom_worst_ = new QPushButton("Zoom to Worst Tet", cards_[4]);
   btn_zoom_worst_->setEnabled(false);
   connect(btn_zoom_worst_, &QPushButton::clicked, this, [this] {
     if (has_worst_) emit zoom_worst_requested(worst_pt_);
   });
+  qbtns->addWidget(btn_check);
+  qbtns->addWidget(btn_zoom_worst_);
+  quality_lbl_ = new QLabel("Not yet audited.", cards_[4]);
+  quality_lbl_->setWordWrap(true);
+  cards_[4]->body_layout()->addLayout(mform);
+  cards_[4]->body_layout()->addWidget(curvature_cb_);
+  cards_[4]->body_layout()->addWidget(optimize_cb_);
+  cards_[4]->body_layout()->addWidget(btn_mesh);
+  cards_[4]->body_layout()->addLayout(qbtns);
+  cards_[4]->body_layout()->addWidget(quality_lbl_);
+  lay->addWidget(cards_[4]);
 
-  cards_[5]->body_layout()->addLayout(qform);
-  cards_[5]->body_layout()->addLayout(qbtns);
-  cards_[5]->body_layout()->addWidget(quality_lbl_);
-  cards_[5]->body_layout()->addWidget(btn_zoom_worst_);
-  lay->addWidget(cards_[5]);
-
-  // 7. Local Auto-Refine (Entity Overrides OR Partial 3D Region)
-  cards_[6] = new CollapsibleCard("7.", "Local Auto-Refine", false, panel);
-  local_mode_cb_ = new QComboBox(cards_[6]);
+  // 6. Local Auto-Refine (Entity Overrides OR Partial 3D Region)
+  cards_[5] = new CollapsibleCard("6.", "Local Auto-Refine", false, panel);
+  local_mode_cb_ = new QComboBox(cards_[5]);
   configure_compact_combo(local_mode_cb_);
   local_mode_cb_->addItem("Whole Volume / Surface");
   local_mode_cb_->addItem("Partial Region (Zone / Paint / Lasso)");
-  local_ent_page_ = new QWidget(cards_[6]);
+  local_ent_page_ = new QWidget(cards_[5]);
   auto* ent_page = local_ent_page_;
   auto* lform = make_form_layout();
   auto* lt_row = new QHBoxLayout();
@@ -282,6 +256,7 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
   local_min_size_sb_ = make_size_spin(ent_page, 0.0, "Auto");
   local_max_size_sb_ = make_size_spin(ent_page, 0.5, "Auto");
   local_max_elems_sb_ = make_cap_spin(ent_page, 5000, 0, "Auto");
+  max_elements_sb_ = make_cap_spin(cards_[5], 50000, 2000000, "Unlimited");
 
   lform->addRow("Target:", lt_row);
   lform->addRow("Min Size:", local_min_size_sb_);
@@ -318,47 +293,50 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
   ent_lay->addWidget(local_status_lbl_);
   ent_lay->addLayout(lbtns);
 
-  region_widget_ = new FemLocalRegionWidget(cards_[6]);
+  region_widget_ = new FemLocalRegionWidget(cards_[5]);
   region_widget_->setVisible(false);
   connect(local_mode_cb_, qOverload<int>(&QComboBox::currentIndexChanged), this,
           [this](int idx) {
             if (local_ent_page_) local_ent_page_->setVisible(idx == 0);
             if (region_widget_) region_widget_->setVisible(idx == 1);
-            if (cards_[6]) {
-              if (auto* bl = cards_[6]->body_widget()->layout()) bl->invalidate();
-              if (auto* ol = cards_[6]->layout()) { ol->invalidate(); ol->activate(); }
-              cards_[6]->updateGeometry();
-              cards_[6]->adjustSize();
+            if (cards_[5]) {
+              if (auto* bl = cards_[5]->body_widget()->layout()) bl->invalidate();
+              if (auto* ol = cards_[5]->layout()) { ol->invalidate(); ol->activate(); }
+              cards_[5]->updateGeometry();
+              cards_[5]->adjustSize();
             }
           });
 
-  btn_local_refine_ = new QPushButton("Local Auto-Refine", cards_[6]);
+  auto* budget_row = make_form_layout();
+  budget_row->addRow("Budget Cap:", max_elements_sb_);
+  btn_local_refine_ = new QPushButton("Local Auto-Refine", cards_[5]);
   btn_local_refine_->setMinimumWidth(0);
   btn_local_refine_->setToolTip(
       "Refine only newly modified/targeted volumes, surfaces, or partial regions.");
   connect(btn_local_refine_, &QPushButton::clicked, this, &FemPipelinePanel::local_refine_requested);
 
-  cards_[6]->body_layout()->addWidget(local_mode_cb_);
-  cards_[6]->body_layout()->addWidget(local_ent_page_);
-  cards_[6]->body_layout()->addWidget(region_widget_);
-  cards_[6]->body_layout()->addWidget(btn_local_refine_);
-  lay->addWidget(cards_[6]);
+  cards_[5]->body_layout()->addWidget(local_mode_cb_);
+  cards_[5]->body_layout()->addWidget(local_ent_page_);
+  cards_[5]->body_layout()->addWidget(region_widget_);
+  cards_[5]->body_layout()->addLayout(budget_row);
+  cards_[5]->body_layout()->addWidget(btn_local_refine_);
+  lay->addWidget(cards_[5]);
 
-  // 8. Export (.exo / .msh / .vtu)
-  cards_[7] = new CollapsibleCard("8.", "Export Exodus II && FEM", false, panel);
-  auto* btn_exo = new QPushButton("Export Exodus (.exo)", cards_[7]);
+  // 7. Export (.exo / .msh / .vtu)
+  cards_[6] = new CollapsibleCard("7.", "Export Exodus II && FEM", false, panel);
+  auto* btn_exo = new QPushButton("Export Exodus (.exo)", cards_[6]);
   btn_exo->setProperty("primary", true);
   connect(btn_exo, &QPushButton::clicked, this, &FemPipelinePanel::export_exodus_requested);
   auto* row_ex = new QHBoxLayout();
-  auto* btn_vtu = new QPushButton("Export .vtu", cards_[7]);
-  auto* btn_msh = new QPushButton("Export .msh", cards_[7]);
+  auto* btn_vtu = new QPushButton("Export .vtu", cards_[6]);
+  auto* btn_msh = new QPushButton("Export .msh", cards_[6]);
   connect(btn_vtu, &QPushButton::clicked, this, &FemPipelinePanel::export_vtu_requested);
   connect(btn_msh, &QPushButton::clicked, this, &FemPipelinePanel::export_msh_requested);
   row_ex->addWidget(btn_vtu);
   row_ex->addWidget(btn_msh);
-  cards_[7]->body_layout()->addWidget(btn_exo);
-  cards_[7]->body_layout()->addLayout(row_ex);
-  lay->addWidget(cards_[7]);
+  cards_[6]->body_layout()->addWidget(btn_exo);
+  cards_[6]->body_layout()->addLayout(row_ex);
+  lay->addWidget(cards_[6]);
 
   lay->addStretch();
   scroll->setWidget(panel);
@@ -386,9 +364,9 @@ api::FemMeshSpec FemPipelinePanel::current_mesh_spec() const {
 api::FemAutoRefineSpec FemPipelinePanel::current_refine_spec() const {
   api::FemAutoRefineSpec a;
   a.mesh = current_mesh_spec();
-  a.max_iters = max_iters_sb_->value();
-  a.min_scaled_jacobian = min_sj_sb_->value();
-  a.max_total_elements = static_cast<std::size_t>(max_elements_sb_->value());
+  a.max_iters = 2;
+  a.min_scaled_jacobian = 0.15;
+  a.max_total_elements = max_elements_sb_ ? static_cast<std::size_t>(max_elements_sb_->value()) : 2000000;
   return a;
 }
 

@@ -2,13 +2,19 @@
 #include "meshx/gui/main_window.hpp"
 
 #include <QColorDialog>
+#include <QDir>
 #include <QLinearGradient>
 #include <QPainter>
+#include <QProgressBar>
 #include <QSet>
 #include <QSettings>
+#include <QStatusBar>
+#include <QToolButton>
 #include <algorithm>
 #include <set>
 #include <vector>
+
+#include "meshx/gui/ui_components.hpp"
 
 namespace meshx::gui {
 
@@ -256,6 +262,83 @@ void MainWindow::execute_delete_volumes(const std::vector<std::uint32_t>& ids,
     toast_->show_message(QString("Deleted %1 volume(s) (Ctrl+Z to undo)").arg(removed), false);
   }
   show_status_text(QString("Deleted %1 volume(s)").arg(removed));
+}
+
+void MainWindow::setup_status_bar() {
+  auto* console_btn = new QToolButton(this);
+  console_btn->setText("Console (F12)");
+  console_btn->setToolTip("Show or hide the bottom Command Line & Diagnostics dock (F12)");
+  connect(console_btn, &QToolButton::clicked, this, [this] {
+    if (cmd_dock_) cmd_dock_->setVisible(!cmd_dock_->isVisible());
+  });
+  statusBar()->addWidget(console_btn);
+
+  cwd_btn_ = new QToolButton(this);
+  cwd_btn_->setAutoRaise(true);
+  cwd_btn_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  cwd_btn_->setIconSize(QSize(14, 14));
+  connect(cwd_btn_, &QToolButton::clicked, this, &MainWindow::on_change_working_dir);
+  statusBar()->addWidget(cwd_btn_);
+  update_cwd_indicator();
+
+  problems_lbl_ = new QLabel("  0 Errors | 0 Warnings  ", this);
+  problems_lbl_->setProperty("role", "muted");
+  statusBar()->addWidget(problems_lbl_);
+
+  status_msg_lbl_ = new QLabel(
+      "  Ready — drop a CAD/H5M/VTK/STL file, click Import (Ctrl+I), or type 'help' below", this);
+  status_msg_lbl_->setProperty("role", "muted");
+  statusBar()->addWidget(status_msg_lbl_, 1);
+
+  coords_lbl_ = new QLabel("  XYZ: (—, —, —)  ", this);
+  coords_lbl_->setProperty("role", "mono");
+  auto* units_lbl = new QLabel("  Units: cm  ", this);
+  units_lbl->setProperty("role", "muted");
+  sel_lbl_ = new QLabel("  Sel: 0 vols  ", this);
+  sel_lbl_->setProperty("role", "accent");
+  tris_lbl_ = new QLabel("  0 tris  ", this);
+  tris_lbl_->setProperty("role", "mono");
+  watertight_badge_ = new Badge("Unverified", "muted", this);
+
+  progress_bar_ = new QProgressBar(this);
+  progress_bar_->setRange(0, 100);
+  progress_bar_->setFixedWidth(160);
+  progress_bar_->setVisible(false);
+
+  cancel_btn_ = new QToolButton(this);
+  cancel_btn_->setText("Cancel");
+  cancel_btn_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  cancel_btn_->setVisible(false);
+  connect(cancel_btn_, &QToolButton::clicked, this, [this] {
+    if (worker_) { worker_->request_cancel(); show_status_text("Cancelling operation..."); }
+  });
+
+  statusBar()->addPermanentWidget(coords_lbl_);
+  statusBar()->addPermanentWidget(units_lbl);
+  statusBar()->addPermanentWidget(sel_lbl_);
+  statusBar()->addPermanentWidget(tris_lbl_);
+  statusBar()->addPermanentWidget(watertight_badge_);
+  statusBar()->addPermanentWidget(progress_bar_);
+  statusBar()->addPermanentWidget(cancel_btn_);
+}
+
+void MainWindow::update_cwd_indicator() {
+  if (!cwd_btn_) return;
+  const QString cwd = QDir::currentPath();
+  const QString home = QDir::homePath();
+  QString disp = (!home.isEmpty() && cwd.startsWith(home)) ? ("~" + cwd.mid(home.size())) : cwd;
+  if (disp.isEmpty()) disp = "/";
+  disp = cwd_btn_->fontMetrics().elidedText(disp, Qt::ElideMiddle, 220);
+  cwd_btn_->setText(disp);
+  cwd_btn_->setToolTip(QString("Working Directory: %1\nClick to change").arg(cwd));
+}
+
+void MainWindow::on_change_working_dir() {
+  const QString dir = choose_dir_dialog(this, "Select Working Directory");
+  if (dir.isEmpty() || !QDir::setCurrent(dir)) return;
+  update_cwd_indicator();
+  if (command_dock_) command_dock_->log_info("Working directory: " + QDir::currentPath());
+  show_status_text("Working directory: " + QDir::currentPath());
 }
 
 }  // namespace meshx::gui

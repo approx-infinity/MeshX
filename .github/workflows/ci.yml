@@ -96,15 +96,18 @@ jobs:
       - name: Publish .deb packages to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG="v0.1.0"
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${{ github.ref_name }}"
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.deb --clobber
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.deb --clobber --repo "${{ github.repository }}"
           else
             gh release create "$TAG" dist/*.deb \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
               --title "MeshX $TAG" \
               --notes "Prebuilt Ubuntu 24.04 and 26.04 amd64 .deb packages (CLI, Qt6 GUI, C ABI, Python package)." \
               --latest

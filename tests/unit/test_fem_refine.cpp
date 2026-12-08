@@ -464,3 +464,29 @@ MESHX_TEST("Global Auto-Refine respects max_total_elements and Local Auto-Refine
 
   fs::remove_all(tmp);
 }
+
+MESHX_TEST("Adaptive conformal repair snaps curved CAD surfaces and preserves zero hanging nodes") {
+  if (!is_gmsh_available()) return;
+  geom::Model gm;
+  MESHX_REQUIRE(gm.set_shape(
+      BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 4.0, 6.0).Shape()).is_ok());
+  FacetingSpec sp;
+  sp.backend = MesherBackend::Gmsh;
+  sp.generate_volume_tets = true;
+  sp.max_mesh_size = 4.0;
+  sp.angular_deg = 45.0;
+  auto r = generate_fem_volume_mesh(gm, sp);
+  MESHX_REQUIRE(r.is_ok());
+  FacetModel mesh = std::move(r.value().model);
+  const auto before_acc = audit_faceting_accuracy(gm, mesh);
+  AutoRefineOptions aopts;
+  aopts.min_scaled_jacobian = 0.25;
+  aopts.max_rel_volume_error = 0.005;
+  const std::size_t splits = adaptive_conformal_refine_fem(mesh, &gm, {0}, aopts);
+  MESHX_CHECK(splits > 0);
+  const auto after_acc = audit_faceting_accuracy(gm, mesh);
+  const auto rep = verify::verify_fem_mesh(mesh, &gm);
+  MESHX_CHECK(rep.conformal_boundary);
+  MESHX_CHECK(rep.inverted_tets == 0);
+  MESHX_CHECK(after_acc.max_rel_volume_error < before_acc.max_rel_volume_error);
+}

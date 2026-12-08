@@ -82,8 +82,9 @@ void test_theme_and_icons() {
                     IconId::Wireframe, IconId::XRay, IconId::FitView,
                     IconId::ViewIso, IconId::ViewFront, IconId::ViewRight,
                     IconId::ViewTop, IconId::Grid, IconId::Ortho,
-                    IconId::ClipPlane, IconId::EyeOn, IconId::EyeOff,
-                    IconId::ThemeToggle, IconId::Cancel, IconId::Trash, IconId::Eraser}) {
+                    IconId::ClipPlane, IconId::EyeOn, IconId::EyeOff, IconId::PaintBrush, IconId::Lasso, IconId::ZoneBox,
+                    IconId::ThemeToggle, IconId::Cancel, IconId::Trash, IconId::Eraser,
+                    IconId::FemMesh, IconId::FemRefine, IconId::PoorMarkers, IconId::ColorBy}) {
     const QIcon icon = make_icon(id, lc, 24);
     GUI_REQUIRE(!icon.isNull());
   }
@@ -129,9 +130,9 @@ void test_viewport_scene_and_picking() {
   mesh.open_edges = {{{0, 0, 0}, {10, 0, 0}}};
   mesh.issue_volume_ids = {7};
   mesh.overlap_volume_ids = {7};
-  mesh.issue_markers = {{{2, 2, 0}, 2, 7}, {{1, 1, 0}, 1, 7}};
+  mesh.issue_markers = {{{2, 2, 0}, 2, 7}, {{1, 1, 0}, 1, 7}, {{0, 0, 1}, 3, 7}};
   auto diag_bufs = build_scene_buffers(mesh, ColorByMode::Status, mats, bcs);
-  GUI_REQUIRE(diag_bufs.open_edges.size() == (2 + 12) * 9);  // 1 open edge + 2x3-axis crosshairs
+  GUI_REQUIRE(diag_bufs.open_edges.size() == (2 + 18) * 9 && diag_bufs.poor_tet_marker_verts == 6);
   GUI_REQUIRE(diag_bufs.triangles[6] > 0.8f);  // Error/issue volume turns red in Status mode
   mesh.open_edges.clear();
   mesh.issue_volume_ids.clear();
@@ -288,7 +289,7 @@ void test_main_window_smoke() {
   if (auto* cd = win.findChild<QDockWidget*>("CommandLineDock")) GUI_REQUIRE(cd->width() <= win.viewport()->width() + 4);
   win.resize(1280, 820); QCoreApplication::processEvents();
   const QPixmap grab_light = win.grab();
-  if (auto* cd = win.findChild<QDockWidget*>("CommandLineDock")) GUI_REQUIRE(cd->height() >= 230);
+  if (auto* cd = win.findChild<QDockWidget*>("CommandLineDock")) GUI_REQUIRE(cd->height() >= 270 && std::abs(win.properties_panel()->height() - cd->height()) <= 2);
   GUI_REQUIRE(!grab_light.isNull() && grab_light.width() >= 1100);
   win.execute_command("theme dark", false);
   const QPixmap grab_dark = win.grab();
@@ -362,12 +363,12 @@ void test_main_window_smoke() {
   GUI_REQUIRE(hud != nullptr);
   GUI_REQUIRE(hud->isHidden());
   win.execute_command("clip x 0.425", false);
-  GUI_REQUIRE(win.viewport()->clip_axis() == ClipAxis::X);
-  GUI_REQUIRE(std::abs(win.viewport()->clip_position() - 0.425f) < 1e-4f);
-  GUI_REQUIRE(!hud->isHidden());
+  GUI_REQUIRE(win.viewport()->clip_axis() == ClipAxis::X && std::abs(win.viewport()->clip_position() - 0.425f) < 1e-4f && !hud->isHidden());
+  win.execute_command("clip xy 0.5", false); GUI_REQUIRE(win.viewport()->clip_axis() == ClipAxis::Z);
+  win.execute_command("clip yz 0.5", false); GUI_REQUIRE(win.viewport()->clip_axis() == ClipAxis::X);
+  win.execute_command("clip zx 0.5", false); GUI_REQUIRE(win.viewport()->clip_axis() == ClipAxis::Y);
   win.execute_command("clip view 0.35", false);
-  GUI_REQUIRE(win.viewport()->clip_axis() == ClipAxis::View);
-  GUI_REQUIRE(std::abs(win.viewport()->clip_position() - 0.35f) < 1e-4f);
+  GUI_REQUIRE(win.viewport()->clip_axis() == ClipAxis::View && std::abs(win.viewport()->clip_position() - 0.35f) < 1e-4f);
   win.execute_command("clip off", false);
   GUI_REQUIRE(hud->isHidden());
 
@@ -387,20 +388,17 @@ void test_main_window_smoke() {
   GUI_REQUIRE(grid_act->isChecked() && !ortho_act->isChecked());
   win.execute_command("grid off", false);
   GUI_REQUIRE(!grid_act->isChecked());
-  win.viewport()->set_measure_plane(MeasurePlane::XY);
-  GUI_REQUIRE(win.viewport()->measure_plane() == MeasurePlane::XY && ortho_act->isChecked());
-  win.viewport()->set_measure_plane(MeasurePlane::YZ);
-  GUI_REQUIRE(win.viewport()->measure_plane() == MeasurePlane::YZ && ortho_act->isChecked());
-  win.viewport()->set_measure_plane(MeasurePlane::XZ);
-  GUI_REQUIRE(win.viewport()->measure_plane() == MeasurePlane::XZ && ortho_act->isChecked());
-  win.viewport()->set_measure_plane(MeasurePlane::Dist3D);
-  GUI_REQUIRE(win.viewport()->measure_plane() == MeasurePlane::Dist3D && !ortho_act->isChecked());
+  win.viewport()->set_measure_plane(MeasurePlane::XY); GUI_REQUIRE(win.viewport()->measure_plane() == MeasurePlane::XY && ortho_act->isChecked());
+  win.viewport()->set_measure_plane(MeasurePlane::YZ); GUI_REQUIRE(win.viewport()->measure_plane() == MeasurePlane::YZ && ortho_act->isChecked());
+  win.viewport()->set_measure_plane(MeasurePlane::XZ); GUI_REQUIRE(win.viewport()->measure_plane() == MeasurePlane::XZ && ortho_act->isChecked());
+  win.viewport()->set_measure_plane(MeasurePlane::Dist3D); GUI_REQUIRE(win.viewport()->measure_plane() == MeasurePlane::Dist3D && !ortho_act->isChecked());
   Vec3 p_snap{2.0, 4.4, 9.0};
   const int sf = snap_measure_plane_point(BBox{{0, 0, 0}, {10, 10, 10}}, 1, 1.0, false, {}, false, p_snap);
   GUI_REQUIRE(sf == 1 && std::abs(p_snap.y - 5.0) < 1e-9 && std::abs(p_snap.z - 5.0) < 1e-9);
   const QImage win_img = win.grab().toImage();
   for (auto* b : win.findChildren<QToolButton*>()) {
     if (b->accessibleName() != "Measure" || b->width() <= 8) continue;
+    GUI_REQUIRE(b->parentWidget() && b->parentWidget()->height() <= 38 && b->y() >= 0 && b->y() + b->height() <= b->parentWidget()->height());
     for (int dx = 2; dx <= 12; dx += 2) {
       for (int y = 4; y < b->height() - 4; y += 3) {
         const QRgb px = win_img.pixel(b->mapTo(&win, QPoint(b->width() - dx, y)));
@@ -409,12 +407,14 @@ void test_main_window_smoke() {
     }
   }
 
-  const auto proj_dir = tmp_dir / "saved_proj.meshx";
-  std::filesystem::create_directories(proj_dir);
-  win.save_project_dir(QString::fromStdString(proj_dir.string()));
-  GUI_REQUIRE(std::filesystem::exists(proj_dir / "gui_state.ini"));
+  const auto proj_dir = tmp_dir / "saved_proj.meshx"; std::filesystem::create_directories(proj_dir);
+  win.save_project_dir(QString::fromStdString(proj_dir.string())); GUI_REQUIRE(std::filesystem::exists(proj_dir / "gui_state.ini"));
 
-  MainWindow win2;
+  const auto orig_cwd = std::filesystem::current_path();
+  GUI_REQUIRE(win.cwd_button() && !win.cwd_button()->text().isEmpty() && known_command_names().contains("pwd"));
+  win.execute_command("cd " + quote_command_arg(QString::fromStdString(tmp_dir.string())), false);
+  GUI_REQUIRE(std::filesystem::equivalent(std::filesystem::current_path(), tmp_dir));
+  std::filesystem::current_path(orig_cwd); win.update_cwd_indicator(); MainWindow win2;
   win2.open_project_dir(QString::fromStdString(proj_dir.string()));
   wait_idle(win2);
   GUI_REQUIRE(std::abs(win2.pipeline_settings().min_size - 0.125) < 1e-9);

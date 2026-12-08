@@ -19,14 +19,19 @@ void MainWindow::set_workbench(WorkbenchMode mode) {
 }
 
 void MainWindow::setup_workbench_toolbar(QToolBar* tb, QMenu* view_menu) {
-  workbench_seg_ = new SegmentedControl({"DAGMC", "FEM"}, tb);
-  workbench_seg_->setAccessibleName("WorkbenchSwitcher");
-  workbench_seg_->setToolTip("Switch between DAGMC (.h5m) and FEM (.exo) workbenches (Ctrl+1 / Ctrl+2)");
-  QAction* act_wb_w = tb->insertWidget(act_run_, workbench_seg_);
+  workbench_combo_ = new QComboBox(tb);
+  workbench_combo_->setObjectName("WorkbenchCombo");
+  workbench_combo_->setAccessibleName("WorkbenchSwitcher");
+  workbench_combo_->setToolTip("Switch between DAGMC (.h5m) and FEM (.exo) workbenches (Ctrl+1 / Ctrl+2)");
+  workbench_combo_->addItem("DAGMC", static_cast<int>(WorkbenchMode::Dagmc));
+  workbench_combo_->addItem("FEM", static_cast<int>(WorkbenchMode::Fem));
+  workbench_combo_->setIconSize(QSize(14, 14));
+  workbench_combo_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+  workbench_combo_->setFixedHeight(26);
+  tb->insertWidget(act_run_, workbench_combo_);
   tb->insertSeparator(act_run_);
-  (void)act_wb_w;
 
-  connect(workbench_seg_, &SegmentedControl::current_index_changed, this, [this](int idx) {
+  connect(workbench_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int idx) {
     set_workbench(idx == 1 ? WorkbenchMode::Fem : WorkbenchMode::Dagmc);
   });
 
@@ -36,16 +41,13 @@ void MainWindow::setup_workbench_toolbar(QToolBar* tb, QMenu* view_menu) {
     return a;
   };
   act_fem_mesh_ = make_act("Mesh 3D", "Generate conformal FEM 3D tetrahedral mesh (Gmsh)");
-  act_fem_refine_ = make_act("Auto-Refine", "Iteratively refine poor FEM tetrahedra");
   act_fem_verify_ = make_act("Check Quality", "Audit FEM scaled Jacobian, dihedral & conformity");
   act_fem_export_ = make_act("Export .exo", "Export native Exodus II (.exo) mesh");
   connect(act_fem_mesh_, &QAction::triggered, this, &MainWindow::on_fem_mesh);
-  connect(act_fem_refine_, &QAction::triggered, this, &MainWindow::on_fem_auto_refine);
   connect(act_fem_verify_, &QAction::triggered, this, &MainWindow::on_fem_verify);
   connect(act_fem_export_, &QAction::triggered, this, &MainWindow::on_export_exodus);
 
   tb->insertAction(act_fit_, act_fem_mesh_);
-  tb->insertAction(act_fit_, act_fem_refine_);
   tb->insertAction(act_fit_, act_fem_verify_);
   tb->insertAction(act_fit_, act_fem_export_);
 
@@ -95,12 +97,12 @@ void MainWindow::setup_fem_docks(QScrollArea* dagmc_pipe_scroll) {
   fem_pipeline_ = new FemPipelinePanel(pipeline_stack_);
   pipeline_stack_->addWidget(fem_pipeline_);
 
-  auto* right_split = new QSplitter(Qt::Vertical, pipe_dock_);
-  right_split->addWidget(pipeline_stack_);
-  right_split->addWidget(props_panel_);
-  right_split->setStretchFactor(0, 3);
-  right_split->setStretchFactor(1, 2);
-  pipe_dock_->setWidget(right_split);
+  right_split_ = new QSplitter(Qt::Vertical, pipe_dock_);
+  right_split_->setObjectName("RightDockSplitter");
+  right_split_->addWidget(pipeline_stack_);
+  right_split_->addWidget(props_panel_);
+  right_split_->setStretchFactor(0, 1); right_split_->setStretchFactor(1, 0);
+  right_split_->setSizes({500, 305}); pipe_dock_->setWidget(right_split_);
 
   // Wire FEM Explorer signals
   connect(fem_explorer_, &FemExplorerPanel::volumes_selected, &app_state_, &AppState::select_volumes);
@@ -248,7 +250,6 @@ void MainWindow::setup_fem_docks(QScrollArea* dagmc_pipe_scroll) {
     sync_widgets_from_settings();
     mark_dirty();
   });
-  connect(fem_pipeline_, &FemPipelinePanel::auto_refine_requested, this, &MainWindow::on_fem_auto_refine);
   connect(fem_pipeline_, &FemPipelinePanel::local_target_apply_requested, this,
           [this](const QString& kind, const std::vector<std::uint32_t>& ids,
                  double mn, double mx, std::size_t max_elems) {
@@ -281,24 +282,24 @@ void MainWindow::setup_fem_docks(QScrollArea* dagmc_pipe_scroll) {
 
 void MainWindow::sync_workbench_ui(WorkbenchMode mode) {
   const bool is_fem = (mode == WorkbenchMode::Fem);
-  if (workbench_seg_) workbench_seg_->set_current_index(is_fem ? 1 : 0);
+  if (workbench_combo_) {
+    workbench_combo_->blockSignals(true); workbench_combo_->setCurrentIndex(is_fem ? 1 : 0); workbench_combo_->blockSignals(false);
+  }
   if (explorer_stack_) explorer_stack_->setCurrentIndex(is_fem ? 1 : 0);
   if (pipeline_stack_) pipeline_stack_->setCurrentIndex(is_fem ? 1 : 0);
   if (act_run_) act_run_->setVisible(!is_fem);
   if (act_verify_) act_verify_->setVisible(!is_fem);
   if (act_export_) act_export_->setVisible(!is_fem);
   if (act_fem_mesh_) act_fem_mesh_->setVisible(is_fem);
-  if (act_fem_refine_) act_fem_refine_->setVisible(is_fem);
   if (act_fem_verify_) act_fem_verify_->setVisible(is_fem);
   if (act_fem_export_) act_fem_export_->setVisible(is_fem);
   if (act_wb_dagmc_) { act_wb_dagmc_->blockSignals(true); act_wb_dagmc_->setChecked(!is_fem); act_wb_dagmc_->blockSignals(false); }
   if (act_wb_fem_) { act_wb_fem_->blockSignals(true); act_wb_fem_->setChecked(is_fem); act_wb_fem_->blockSignals(false); }
 
   const QColor col = icon_color_for_theme(theme_);
-  if (act_fem_mesh_) act_fem_mesh_->setIcon(make_icon(IconId::RunAll, col, 22));
-  if (act_fem_refine_) act_fem_refine_->setIcon(make_icon(IconId::Heal, col, 22));
-  if (act_fem_verify_) act_fem_verify_->setIcon(make_icon(IconId::Verify, col, 22));
-  if (act_fem_export_) act_fem_export_->setIcon(make_icon(IconId::Export, col, 22));
+  if (act_fem_mesh_) act_fem_mesh_->setIcon(make_icon(IconId::FemMesh, col, 26));
+  if (act_fem_verify_) act_fem_verify_->setIcon(make_icon(IconId::Verify, col, 26));
+  if (act_fem_export_) act_fem_export_->setIcon(make_icon(IconId::Export, col, 26));
   if (props_panel_) props_panel_->set_workbench(mode);
 
   refresh_fem_views();

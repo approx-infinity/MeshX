@@ -247,6 +247,10 @@ Status Project::auto_refine_fem(const FemAutoRefineSpec& spec,
   aopts.refine_factor = spec.refine_factor;
   aopts.min_size_floor = spec.min_size_floor;
   aopts.max_total_elements = spec.max_total_elements;
+  if (impl_->dagmc_model.has_value() && impl_->pending_local_vols.empty() &&
+      impl_->pending_local_surfs.empty() && impl_->pending_local_regions.empty()) {
+    aopts.initial_mesh = &impl_->dagmc_model->mesh;
+  }
 
   auto rres = auto_refine_geom_model(impl_->geom_model, fspec, aopts);
   if (rres.is_err()) return Status::err(rres.error().code, rres.error().message);
@@ -330,6 +334,10 @@ Status Project::local_auto_refine_fem(const FemAutoRefineSpec& spec,
   aopts.min_size_floor = spec.min_size_floor;
   aopts.max_total_elements = spec.max_total_elements;
   aopts.local_mode = true;
+  if (impl_->dagmc_model.has_value() && impl_->pending_local_vols.empty() &&
+      impl_->pending_local_surfs.empty() && impl_->pending_local_regions.empty()) {
+    aopts.initial_mesh = &impl_->dagmc_model->mesh;
+  }
   for (std::uint32_t vid : target_vol_set) aopts.target_volumes.push_back(VolumeId{vid});
   for (std::uint32_t sid : target_surf_set) aopts.target_surfaces.push_back(SurfaceId{sid});
   for (std::uint32_t rid : target_reg_set) aopts.target_regions.push_back(rid);

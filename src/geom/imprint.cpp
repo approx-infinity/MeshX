@@ -17,6 +17,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <utility>
 #include <vector>
 
 #include "meshx/core/bvh.hpp"
@@ -113,6 +115,112 @@ Status apply_priority_cuts(Model& model,
     }
   }
   return model.apply_operation(comp, combined_hist);
+}
+
+struct FuseOutput {
+  TopoDS_Shape fused;
+  Handle(BRepTools_History) history;
+  double used_fuzzy = 0.0;
+};
+
+Result<FuseOutput> run_general_fuse(const Model& model,
+                                    double base_fuzzy,
+                                    const ImprintOptions& opts) {
+  TopTools_ListOfShape args;
+  for (int i = 1; i <= model.solid_map().Extent(); ++i) {
+    args.Append(model.solid_map()(i));
+  }
+
+  const double ladder[] = {
+      base_fuzzy, std::max(base_fuzzy, 1e-7), std::max(base_fuzzy, 1e-6),
+      std::max(base_fuzzy, 1e-5), std::max(base_fuzzy, 1e-4),
+  };
+
+  for (double fz : ladder) {
+    if (opts.cancel.is_cancelled()) {
+      return Result<FuseOutput>::err(ErrorCode::Cancelled, "Imprint cancelled");
+    }
+    BOPAlgo_Builder bop;
+    bop.SetArguments(args);
+    bop.SetFuzzyValue(fz);
+    bop.SetRunParallel(opts.parallel ? Standard_True : Standard_False);
+    bop.SetNonDestructive(Standard_True);
+    bop.SetGlue(BOPAlgo_GlueOff);
+
+    Handle(OcctProgressBridge) bridge = new OcctProgressBridge(opts.progress, opts.cancel);
+    bop.Perform(bridge->Start());
+    if (!bop.HasErrors() && !bop.Shape().IsNull()) {
+      return Result<FuseOutput>::ok(FuseOutput{bop.Shape(), bop.History(), fz});
+    }
+  }
+  return Result<FuseOutput>::err(ErrorCode::ImprintError,
+                                 "OCCT general fuse failed across all fuzzy tolerances");
+}
+
+// Derive overlapping input volume pairs directly from BOPAlgo_Builder's history.
+std::vector<OverlapIssue> extract_overlaps_from_fuse(
+    const Model& model, const TopoDS_Shape& fused,
+    const Handle(BRepTools_History)& history, bool& incomplete,
+    double min_overlap_vol = 1e-9) {
+  incomplete = false;
+  TopTools_IndexedMapOfShape new_solids;
+  TopExp::MapShapes(fused, TopAbs_SOLID, new_solids);
+  if (new_solids.Extent() == 0) {
+    incomplete = true;
+    return {};
+  }
+
+  const auto& vols = model.volumes();
+  std::vector<std::vector<std::size_t>> owners(static_cast<std::size_t>(new_solids.Extent()));
+
+  for (int old_i = 1; old_i <= model.solid_map().Extent(); ++old_i) {
+    const TopoDS_Shape& old_solid = model.solid_map()(old_i);
+    if (!history.IsNull() && history->IsRemoved(old_solid)) {
+      incomplete = true;
+      continue;
+    }
+    bool mapped = false;
+    if (!history.IsNull()) {
+      for (TopTools_ListOfShape::Iterator it(history->Modified(old_solid)); it.More(); it.Next()) {
+        const int ni = new_solids.FindIndex(it.Value());
+        if (ni > 0) {
+          owners[static_cast<std::size_t>(ni - 1)].push_back(static_cast<std::size_t>(old_i - 1));
+          mapped = true;
+        }
+      }
+    }
+    if (!mapped) {
+      const int ni = new_solids.FindIndex(old_solid);
+      if (ni > 0) {
+        owners[static_cast<std::size_t>(ni - 1)].push_back(static_cast<std::size_t>(old_i - 1));
+        mapped = true;
+      }
+    }
+    if (!mapped) incomplete = true;
+  }
+
+  std::map<std::pair<std::size_t, std::size_t>, double> pair_vols;
+  for (int ni = 1; ni <= new_solids.Extent(); ++ni) {
+    auto& own = owners[static_cast<std::size_t>(ni - 1)];
+    if (own.size() < 2) continue;
+    std::sort(own.begin(), own.end());
+    own.erase(std::unique(own.begin(), own.end()), own.end());
+    if (own.size() < 2) continue;
+    const double cell_vol = solid_volume(new_solids(ni));
+    if (cell_vol <= min_overlap_vol) continue;
+    for (std::size_t a = 0; a < own.size(); ++a) {
+      for (std::size_t b = a + 1; b < own.size(); ++b) pair_vols[{own[a], own[b]}] += cell_vol;
+    }
+  }
+
+  std::vector<OverlapIssue> out;
+  out.reserve(pair_vols.size());
+  for (const auto& [pair_idx, ov] : pair_vols) {
+    if (ov > min_overlap_vol) {
+      out.push_back(OverlapIssue{vols[pair_idx.first].id, vols[pair_idx.second].id, ov});
+    }
+  }
+  return out;
 }
 
 }  // namespace
@@ -227,31 +335,29 @@ Result<ImprintReport> imprint_and_merge(Model& model,
     return Result<ImprintReport>::ok(std::move(report));
   }
 
-  // 1. Overlap check & policy handling
-  report_progress(opts.progress, 0.1, "Checking overlaps");
-  if (opts.overlaps != OverlapPolicy::Ignore) {
-    report.overlaps = detect_overlaps(model);
-    if (!report.overlaps.empty()) {
-      if (opts.overlaps == OverlapPolicy::Error) {
-        return Result<ImprintReport>::err(
-            ErrorCode::ImprintError,
-            "Detected " + std::to_string(report.overlaps.size()) +
-                " overlapping volume pair(s); resolve overlaps or choose "
-                "priority/split policy",
-            report.overlaps.front().vol_a.value);
-      }
-      if (opts.overlaps == OverlapPolicy::Priority) {
-        report_progress(opts.progress, 0.3, "Cutting priority overlaps");
-        Status cst = apply_priority_cuts(model, report.overlaps, base_fuzzy);
-        if (cst.is_err()) {
-          return Result<ImprintReport>::err(cst.error().code, cst.error().message);
+  // 1. Split-contact mode (Step F1.4): keep paired touching faces independent instead of merging.
+  if (opts.interfaces == InterfaceMode::SplitContact) {
+    report_progress(opts.progress, 0.1, "Checking overlaps");
+    if (opts.overlaps != OverlapPolicy::Ignore) {
+      report.overlaps = detect_overlaps(model);
+      if (!report.overlaps.empty()) {
+        if (opts.overlaps == OverlapPolicy::Error) {
+          return Result<ImprintReport>::err(
+              ErrorCode::ImprintError,
+              "Detected " + std::to_string(report.overlaps.size()) +
+                  " overlapping volume pair(s); resolve overlaps or choose "
+                  "priority/split policy",
+              report.overlaps.front().vol_a.value);
+        }
+        if (opts.overlaps == OverlapPolicy::Priority) {
+          report_progress(opts.progress, 0.3, "Cutting priority overlaps");
+          Status cst = apply_priority_cuts(model, report.overlaps, base_fuzzy);
+          if (cst.is_err()) {
+            return Result<ImprintReport>::err(cst.error().code, cst.error().message);
+          }
         }
       }
     }
-  }
-
-  // 1b. Split-contact mode (Step F1.4): keep paired touching faces independent instead of merging.
-  if (opts.interfaces == InterfaceMode::SplitContact) {
     report.volumes_out = model.volumes().size();
     report.fuzzy_used = base_fuzzy;
     const double contact_tol = std::max(base_fuzzy, model.tolerances().merge * 10.0);
@@ -288,54 +394,60 @@ Result<ImprintReport> imprint_and_merge(Model& model,
     return Result<ImprintReport>::ok(std::move(report));
   }
 
-  // 2. General fuse with fuzzy retry ladder
-  report_progress(opts.progress, 0.5, "Running OCCT general fuse");
-  TopTools_ListOfShape args;
-  for (int i = 1; i <= model.solid_map().Extent(); ++i) {
-    args.Append(model.solid_map()(i));
-  }
-
-  const std::vector<double> ladder = {
-      base_fuzzy,
-      std::max(base_fuzzy, 1e-7),
-      std::max(base_fuzzy, 1e-6),
-      std::max(base_fuzzy, 1e-5),
-      std::max(base_fuzzy, 1e-4),
-  };
-
-  TopoDS_Shape fused;
-  Handle(BRepTools_History) fuse_history;
-  double used_fuzzy = base_fuzzy;
-  bool fuse_ok = false;
-
-  for (double fz : ladder) {
-    if (opts.cancel.is_cancelled()) {
-      return Result<ImprintReport>::err(ErrorCode::Cancelled, "Imprint cancelled");
+  // 2. Single-pass general fuse, deriving overlaps directly from shared output cells.
+  report_progress(opts.progress, 0.25, "Running OCCT general fuse");
+  auto fuse_res = run_general_fuse(model, base_fuzzy, opts);
+  if (fuse_res.is_err()) {
+    if (opts.overlaps == OverlapPolicy::Priority) {
+      report.overlaps = detect_overlaps(model);
+      if (!report.overlaps.empty()) {
+        report_progress(opts.progress, 0.4, "Cutting priority overlaps");
+        Status cst = apply_priority_cuts(model, report.overlaps, base_fuzzy);
+        if (cst.is_err()) {
+          return Result<ImprintReport>::err(cst.error().code, cst.error().message);
+        }
+        fuse_res = run_general_fuse(model, base_fuzzy, opts);
+      }
     }
-    BOPAlgo_Builder bop;
-    bop.SetArguments(args);
-    bop.SetFuzzyValue(fz);
-    bop.SetRunParallel(opts.parallel ? Standard_True : Standard_False);
-    bop.SetNonDestructive(Standard_True);
-    bop.SetGlue(BOPAlgo_GlueOff);
-
-    Handle(OcctProgressBridge) bridge =
-        new OcctProgressBridge(opts.progress, opts.cancel);
-    bop.Perform(bridge->Start());
-    if (!bop.HasErrors() && !bop.Shape().IsNull()) {
-      fused = bop.Shape();
-      fuse_history = bop.History();
-      used_fuzzy = fz;
-      fuse_ok = true;
-      break;
+    if (fuse_res.is_err()) {
+      return Result<ImprintReport>::err(fuse_res.error().code,
+                                        fuse_res.error().message);
     }
   }
 
-  if (!fuse_ok) {
-    return Result<ImprintReport>::err(
-        ErrorCode::ImprintError,
-        "OCCT general fuse failed across all fuzzy tolerances");
+  if (opts.overlaps == OverlapPolicy::Error ||
+      opts.overlaps == OverlapPolicy::Priority) {
+    bool incomplete = false;
+    report.overlaps = extract_overlaps_from_fuse(
+        model, fuse_res.value().fused, fuse_res.value().history, incomplete);
+    if (incomplete && report.overlaps.empty()) {
+      report.overlaps = detect_overlaps(model);
+    }
+    if (!report.overlaps.empty()) {
+      if (opts.overlaps == OverlapPolicy::Error) {
+        return Result<ImprintReport>::err(
+            ErrorCode::ImprintError,
+            "Detected " + std::to_string(report.overlaps.size()) +
+                " overlapping volume pair(s); resolve overlaps or choose "
+                "priority/split policy",
+            report.overlaps.front().vol_a.value);
+      }
+      report_progress(opts.progress, 0.55, "Cutting priority overlaps");
+      Status cst = apply_priority_cuts(model, report.overlaps, base_fuzzy);
+      if (cst.is_err()) {
+        return Result<ImprintReport>::err(cst.error().code, cst.error().message);
+      }
+      fuse_res = run_general_fuse(model, base_fuzzy, opts);
+      if (fuse_res.is_err()) {
+        return Result<ImprintReport>::err(fuse_res.error().code,
+                                          fuse_res.error().message);
+      }
+    }
   }
+
+  const TopoDS_Shape& fused = fuse_res.value().fused;
+  const Handle(BRepTools_History)& fuse_history = fuse_res.value().history;
+  const double used_fuzzy = fuse_res.value().used_fuzzy;
 
   // 3. Merge verification
   report.non_manifold_surfaces = count_non_manifold_faces(fused);

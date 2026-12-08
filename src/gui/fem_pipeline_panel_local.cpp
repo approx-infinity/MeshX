@@ -130,4 +130,8 @@ void FemPipelinePanel::update_local_status(const ProjectSnapshot& snap) {
           : QString("Configured: %1 | All up to date").arg(n_cfg));
 }
 
+void FemPipelinePanel::refresh_icons(const QColor& color) {
+  if (region_widget_) region_widget_->refresh_icons(color);
+}
+
 }  // namespace meshx::gui

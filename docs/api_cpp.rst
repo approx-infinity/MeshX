@@ -30,8 +30,10 @@ Core API Types
 - ``meshx::api::VolumeSummary`` — ``id``, ``name``, ``material``, ``color``, ``volume``, ``bbox``
 - ``meshx::api::SurfaceSummary`` — ``id``, ``fwd_vol``, ``rev_vol``, ``area``, ``bc``
 - ``meshx::api::VerifySummary`` — ``passed``, ``watertight``, ``total_volumes``, ``total_surfaces``, ``total_triangles``, ``total_open_edges``, ``total_ray_leaks``, ``total_faceted_overlaps``, ``text_report``, ``issues``
+- ``meshx::api::FemQualitySummary`` — ``passed``, ``conformal_boundary``, ``elem_order``, ``total_blocks``, ``total_tets``, ``total_tet10``, ``inverted_tets``, ``poor_tets``, ``boundary_mismatches``, ``min_scaled_jacobian``, ``avg_scaled_jacobian``, ``max_aspect_ratio``, ``min_dihedral_deg``, ``max_dihedral_deg``, ``max_rel_volume_error``, ``blocks``, ``issues``
+- ``meshx::api::FemMeshSpec`` / ``FemAutoRefineSpec`` — FEM element order (``1`` / ``2``, ``fast_order2``), curvature sizing, auto-refinement limits, and ``conformal`` / ``split_contact`` interface modes
 - ``meshx::api::OpenmcVerifySummary`` — ``openmc_available``, ``passed``, ``openmc_version``, ``python_used``, ``particles_simulated``, ``lost_particles``, ``volumes``, ``issues``
-- ``meshx::api::MeshBuffer`` — ``nodes``, ``triangles``, ``tri_volume_ids``, ``tri_surface_ids``, ``open_edges``, ``issue_markers``
+- ``meshx::api::MeshBuffer`` — ``nodes``, ``triangles``, ``tri_volume_ids``, ``tri_surface_ids``, ``open_edges``, ``issue_markers``, ``tets``, ``tet_block_ids``, ``tet_scaled_jacobians``
 - ``meshx::api::Recipe`` — declarative pipeline configuration with ``load_recipe_file``, ``save_recipe_file``, and ``run_recipe``
 
 Inspection Helper (``include/meshx/api/inspect.hpp``)
@@ -66,3 +68,19 @@ ABI-stable C interface consumed by Python ``ctypes`` and external FFI bindings:
    int meshx_export_dagmc_ex(meshx_project* p, const char* h5m_path, const char* vtk_path,
                              const char* report_json_path, const char* msh_path);
    int meshx_export_tet_h5m(meshx_project* p, const char* tet_h5m_path);
+
+   /* FEM blocks, boundary conditions, volumetric meshing & Exodus II export */
+   size_t meshx_set_volume_block(meshx_project* p, const uint32_t* ids, size_t count,
+                                 uint32_t block_id, const char* block_name);
+   uint32_t meshx_create_sideset_plane(meshx_project* p, double px, double py, double pz,
+                                       double nx, double ny, double nz,
+                                       uint32_t sideset_id, const char* name,
+                                       const char* bc_type, double tol);
+   int meshx_generate_fem_mesh(meshx_project* p, double max_size, double min_size,
+                               int element_order, const char* mesher,
+                               int curvature_sizing, double size_gradation);
+   int meshx_auto_refine_fem(meshx_project* p, int max_iters, double min_jacobian,
+                             double max_rel_vol_error, double max_size, int element_order);
+   int meshx_verify_fem(meshx_project* p, double min_jacobian, meshx_fem_verify_result* out);
+   int meshx_export_exodus(meshx_project* p, const char* exo_path, const char* msh_path,
+                           const char* vtu_path, const char* report_json_path);

@@ -1,10 +1,12 @@
 Examples
 ========
 
-End-to-end worked examples covering parametric CAD modeling, watertight
-DAGMC meshing, tetrahedral meshing, Monte Carlo transport, and post-processing.
+Worked examples built around the **Simple Tokamak** geometry demonstrating MeshX's full CAD-to-simulation toolset — from OpenMC neutronics and 3D Exodus II finite-element meshing to CAD overlap resolution, local refinement, and headless YAML/CLI automation.
 
 .. toctree::
    :maxdepth: 1
 
    examples/simple_tokamak
+   examples/tokamak_fem_exodus
+   examples/tokamak_overlaps_and_refinement
+   examples/tokamak_recipes_and_cli

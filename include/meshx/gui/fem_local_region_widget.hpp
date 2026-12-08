@@ -40,6 +40,7 @@ class FemLocalRegionWidget : public QWidget {
   void set_size_radius(double r);
   void set_active_pick_mode(int mode);
   void reset_for_next_region();
+  void refresh_icons(const QColor& color);
 
   QPushButton* paint_button() const { return btn_paint_; }
   QPushButton* erase_button() const { return btn_erase_; }

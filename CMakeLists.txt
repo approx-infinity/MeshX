@@ -126,6 +126,8 @@ target_link_libraries(meshx_dagmc
 # FEM 3D tet optimization, conformal auto-refinement, and Exodus II I/O
 add_library(meshx_fem STATIC
   src/fem/tet_optimize.cpp
+  src/fem/tet_cavity_repair.cpp
+  src/fem/fem_adaptive_repair.cpp
   src/fem/fem_refine.cpp
   src/fem/exodus_cdf.cpp
   src/fem/exodus_netcdf.cpp
@@ -135,7 +137,7 @@ add_library(meshx_fem STATIC
 add_library(meshx::fem ALIAS meshx_fem)
 target_link_libraries(meshx_fem
   PUBLIC meshx::dagmc
-  PRIVATE TKernel TKMath meshx_warnings
+  PRIVATE TKernel TKMath TKBRep TKG3d TKGeomBase TKGeomAlgo meshx_warnings
 )
 if(MESHX_WITH_EXODUS AND NETCDF_INCLUDE_DIR AND NETCDF_LIBRARY)
   target_include_directories(meshx_fem SYSTEM PRIVATE ${NETCDF_INCLUDE_DIR})
@@ -180,6 +182,7 @@ target_link_libraries(meshx_api
 # ABI-stable C shared library for Python (and any FFI)
 add_library(meshx_c SHARED
   src/api/c_api.cpp
+  src/api/c_api_agent.cpp
 )
 target_link_libraries(meshx_c PRIVATE meshx::api meshx_warnings)
 
@@ -202,11 +205,12 @@ if(MESHX_WITH_MOAB)
 endif()
 
 if(MESHX_WITH_GUI)
-  find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets)
+  find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Network)
   set(CMAKE_AUTOMOC ON)
   set(CMAKE_AUTORCC ON)
   add_library(meshx_gui_lib STATIC
     resources/gui.qrc
+    include/meshx/gui/agent_bridge.hpp
     include/meshx/gui/app_state.hpp
     include/meshx/gui/design_tokens.hpp
     include/meshx/gui/icons.hpp
@@ -229,9 +233,11 @@ if(MESHX_WITH_GUI)
     include/meshx/gui/viewport_overlay.hpp
     include/meshx/gui/viewport_scene.hpp
     include/meshx/gui/viewport_widget.hpp
+    include/meshx/gui/terminal_panel.hpp
     include/meshx/gui/main_window.hpp
     src/gui/design_tokens.cpp
     src/gui/icons.cpp
+    src/gui/icons_cad.cpp
     src/gui/theme.cpp
     src/gui/ui_components.cpp
     src/gui/project_tree_model.cpp
@@ -240,6 +246,7 @@ if(MESHX_WITH_GUI)
     src/gui/properties_panel.cpp
     src/gui/command_dock.cpp
     src/gui/command_exec.cpp
+    src/gui/command_exec_fem.cpp
     src/gui/viewport_hud.cpp
     src/gui/viewport_overlay.cpp
     src/gui/viewport_viewcube.cpp
@@ -260,10 +267,15 @@ if(MESHX_WITH_GUI)
     src/gui/main_window_workbench.cpp
     src/gui/main_window_regions.cpp
     src/gui/python_cad_ui.cpp
+    src/gui/agent_bridge.cpp
+    src/gui/terminal_canvas.cpp
+    src/gui/terminal_input.cpp
+    src/gui/terminal_panel.cpp
+    src/gui/vt_screen.cpp
     src/gui/main_window.cpp
   )
   target_link_libraries(meshx_gui_lib
-    PUBLIC meshx::api meshx::render Qt6::Widgets Qt6::OpenGLWidgets
+    PUBLIC meshx::api meshx::render Qt6::Widgets Qt6::OpenGLWidgets Qt6::Network
     PRIVATE meshx_warnings
   )
   add_executable(meshx-gui src/gui/main.cpp)

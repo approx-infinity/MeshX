@@ -59,7 +59,7 @@ void ViewportHud::set_dark_theme(bool dark) {
 }
 
 void ViewportHud::set_clip_state(int axis_idx, int slider_val, double world_coord_cm) {
-  static const char* kAxisNames[] = {"Off", "X", "Y", "Z", "View"};
+  static const char* kAxisNames[] = {"Off", "YZ", "ZX", "XY", "View"};
   const char* ax = (axis_idx >= 0 && axis_idx <= 4) ? kAxisNames[axis_idx] : "Section";
   clip_axis_lbl_->setText(QString("Section (%1):").arg(ax));
   clip_slider_->blockSignals(true);

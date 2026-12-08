@@ -53,6 +53,7 @@ QString build_stylesheet(ThemeMode mode) {
   }
   const std::vector<std::pair<const char*, QString>> table = {
       {"@bg_base@", t.bg_base},
+      {"@bg_menubar@", t.bg_menubar},
       {"@bg_surface@", t.bg_surface},
       {"@bg_elevated@", t.bg_elevated},
       {"@bg_hover@", t.bg_hover},

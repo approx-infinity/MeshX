@@ -35,13 +35,14 @@ struct TetMetrics {
 };
 
 struct TriKey {
-  std::uint32_t a = 0;
-  std::uint32_t b = 0;
-  std::uint32_t c = 0;
-
-  bool operator==(const TriKey& o) const {
-    return a == o.a && b == o.b && c == o.c;
-  }
+  std::uint32_t a = 0, b = 0, c = 0;
+  bool operator==(const TriKey& o) const { return a == o.a && b == o.b && c == o.c; }
+};
+struct WorstLoc {
+  double sj = std::numeric_limits<double>::infinity();
+  Vec3 pos{};
+  bool set = false;
+  void update(double v, const Vec3& c) { if (!set || v < sj) { sj = v; pos = c; set = true; } }
 };
 
 struct TriKeyHash {
@@ -60,12 +61,9 @@ TriKey make_tri_key(std::uint32_t i0, std::uint32_t i1, std::uint32_t i2) {
 }
 
 double corner_scaled_jacobian(Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3) {
-  const Vec3 e1 = p1 - p0;
-  const Vec3 e2 = p2 - p0;
-  const Vec3 e3 = p3 - p0;
+  const Vec3 e1 = p1 - p0, e2 = p2 - p0, e3 = p3 - p0;
   const double denom = length(e1) * length(e2) * length(e3);
-  if (denom <= 1e-24) return 0.0;
-  return kSqrt2 * dot(cross(e1, e2), e3) / denom;
+  return (denom <= 1e-24) ? 0.0 : (kSqrt2 * dot(cross(e1, e2), e3) / denom);
 }
 
 Vec3 outward_face_normal(Vec3 p0, Vec3 p1, Vec3 p2, Vec3 opp) {
@@ -73,8 +71,7 @@ Vec3 outward_face_normal(Vec3 p0, Vec3 p1, Vec3 p2, Vec3 opp) {
   const double len = length(n);
   if (len <= 1e-24) return {0.0, 0.0, 0.0};
   n = n / len;
-  if (dot(n, opp - p0) > 0.0) n = -n;
-  return n;
+  return (dot(n, opp - p0) > 0.0) ? -n : n;
 }
 
 TetMetrics evaluate_tet(Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
@@ -288,6 +285,8 @@ FemVerifyReport verify_fem_mesh(const FacetModel& mesh,
     double vol_min_edge = std::numeric_limits<double>::infinity();
     double vol_max_edge = 0.0;
     double mesh_vol_sum = 0.0;
+    Vec3 vol_centroid_sum{};
+    WorstLoc worst_poor, worst_inv;
     std::size_t invalid_node_refs = 0;
     std::size_t thin_shell_poor_skipped = 0;
     const auto ait = cad_aspect_by_id.find(vol.global_id);
@@ -323,6 +322,7 @@ FemVerifyReport verify_fem_mesh(const FacetModel& mesh,
       global_min_edge = std::min(global_min_edge, tm.min_edge);
       global_max_edge = std::max(global_max_edge, tm.max_edge);
       mesh_vol_sum += std::abs(tm.signed_volume);
+      vol_centroid_sum = vol_centroid_sum + tm.centroid;
 
       const bool is_inverted = (tm.scaled_jacobian <= 0.0);
       const bool is_poor = !is_inverted &&
@@ -333,9 +333,11 @@ FemVerifyReport verify_fem_mesh(const FacetModel& mesh,
       if (is_inverted) {
         ++row.inverted_count;
         ++rep.inverted_tets;
+        worst_inv.update(tm.scaled_jacobian, tm.centroid);
       } else if (is_poor && !suppress_thin_poor) {
         ++row.poor_count;
         ++rep.poor_tets;
+        worst_poor.update(tm.scaled_jacobian, tm.centroid);
       } else if (is_poor) {
         ++thin_shell_poor_skipped;
       }
@@ -413,6 +415,11 @@ FemVerifyReport verify_fem_mesh(const FacetModel& mesh,
       row.mesh_volume = mesh_vol_sum;
     }
 
+    const Vec3 vol_centroid =
+        (!vol.tets.empty() && invalid_node_refs < vol.tets.size())
+            ? (vol_centroid_sum / static_cast<double>(vol.tets.size() - invalid_node_refs))
+            : Vec3{};
+
     auto cad_it = cad_vol_by_id.find(vol.global_id);
     if (cad_it != cad_vol_by_id.end() && cad_it->second > 1e-12) {
       row.cad_volume = cad_it->second;
@@ -422,7 +429,7 @@ FemVerifyReport verify_fem_mesh(const FacetModel& mesh,
           std::max(rep.max_rel_volume_error, row.cad_vs_mesh_vol_error);
       if (row.cad_vs_mesh_vol_error > opts.max_rel_volume_error) {
         rep.issues.push_back(VerifyIssue{
-            Severity::Warning, "cad_mesh_volume_error", vol.global_id, Vec3{},
+            Severity::Warning, "cad_mesh_volume_error", vol.global_id, vol_centroid,
             "Block " + std::to_string(row.block_id) + " CAD vs mesh volume error is " +
                 std::to_string(row.cad_vs_mesh_vol_error * 100.0) + "%",
             "Reduce surface chordal deflection or curve mesh size"});
@@ -431,20 +438,22 @@ FemVerifyReport verify_fem_mesh(const FacetModel& mesh,
 
     if (row.inverted_count > 0) {
       rep.issues.push_back(VerifyIssue{
-          Severity::Error, "inverted_tets", vol.global_id, Vec3{},
+          Severity::Error, "inverted_tets", vol.global_id,
+          worst_inv.set ? worst_inv.pos : vol_centroid,
           "Block " + std::to_string(row.block_id) + " has " +
               std::to_string(row.inverted_count) + " inverted/degenerate TET elements",
           "Run FEM auto-refinement or increase local mesh density"});
     } else if (row.poor_count > 0) {
       rep.issues.push_back(VerifyIssue{
-          Severity::Warning, "poor_tet_quality", vol.global_id, Vec3{},
+          Severity::Warning, "poor_tet_quality", vol.global_id,
+          worst_poor.set ? worst_poor.pos : vol_centroid,
           "Block " + std::to_string(row.block_id) + " has " +
               std::to_string(row.poor_count) + " poor-quality TET elements (min SJ=" +
               std::to_string(row.min_scaled_jacobian) + ")",
           "Refine small curves/surfaces or enable adaptive FEM refinement"});
     } else if (thin_shell_poor_skipped > 0) {
       rep.issues.push_back(VerifyIssue{
-          Severity::Info, "thin_shell_aspect_ratio", vol.global_id, Vec3{},
+          Severity::Info, "thin_shell_aspect_ratio", vol.global_id, vol_centroid,
           "Thin shell block " + std::to_string(row.block_id) + " (D/t=" +
               std::to_string(static_cast<long>(std::llround(vol_aspect))) + "): " +
               std::to_string(thin_shell_poor_skipped) + " high-aspect-ratio elements excluded from poor markers",

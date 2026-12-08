@@ -42,6 +42,7 @@ struct ViewportBgPresetInfo {
 // No hex color literals are permitted in src/gui/ outside design_tokens.cpp.
 struct Tokens {
   QString bg_base;
+  QString bg_menubar;
   QString bg_surface;
   QString bg_elevated;
   QString bg_hover;

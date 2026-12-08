@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: BSD-3-Clause
+name: meshx-bench
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - pandas
+  - occt
+  - moab
+  - dagmc
+  - openmc
+  - gmsh
+  - python-gmsh
+  - cadquery
+  - pip
+  - pip:
+      - paramak
+      - cad_to_dagmc
+      - stellarmesh
+      - openmc-plasma-source
+      # Install meshx from repository root after building libmeshx_c.so:
+      #   pip install --no-build-isolation -e ../..

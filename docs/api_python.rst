@@ -13,7 +13,7 @@ Project & Pipeline Functions
 ----------------------------
 
 .. automodule:: meshx.project
-   :members: Project, VolumeInfo, VerifyReport, from_cadquery, from_paramak, from_build123d, from_brep_bytes, verify_h5m, retag, run_recipe, is_gmsh_available
+   :members: Project, VolumeInfo, VerifyReport, FemQualityReport, from_cadquery, from_paramak, from_build123d, from_brep_bytes, verify_h5m, retag, run_recipe, is_gmsh_available
    :member-order: bysource
 
 In-Memory Python CAD Extraction

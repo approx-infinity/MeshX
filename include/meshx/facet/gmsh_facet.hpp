@@ -49,6 +49,7 @@ struct GmshSizingPlan {
   double global_min = 0.0;
   double global_max = 0.0;
   bool has_ultra_thin = false;
+  bool all_ultra_thin = false;
   std::unordered_map<std::uint32_t, double> thin_volume_max;
 };
 

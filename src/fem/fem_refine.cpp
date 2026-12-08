@@ -13,23 +13,33 @@ namespace meshx {
 
 std::pair<double, std::size_t> volume_tet4_scaled_jacobian(const FacetModel& mesh,
                                                            std::uint32_t vol_idx) {
-  if (vol_idx >= mesh.volumes.size() || mesh.volumes[vol_idx].tets.empty()) {
-    return {1.0, 0};
-  }
+  if (vol_idx >= mesh.volumes.size() || mesh.volumes[vol_idx].tets.empty()) return {1.0, 0};
   double min_sj = std::numeric_limits<double>::infinity();
   std::size_t inverted = 0;
   for (const auto& t : mesh.volumes[vol_idx].tets) {
     if (t[0] >= mesh.nodes.size() || t[1] >= mesh.nodes.size() ||
-        t[2] >= mesh.nodes.size() || t[3] >= mesh.nodes.size()) {
-      continue;
-    }
-    const double sj = tet4_scaled_jacobian(mesh.nodes[t[0]], mesh.nodes[t[1]],
-                                           mesh.nodes[t[2]], mesh.nodes[t[3]]);
+        t[2] >= mesh.nodes.size() || t[3] >= mesh.nodes.size()) continue;
+    const double sj = tet4_scaled_jacobian(mesh.nodes[t[0]], mesh.nodes[t[1]], mesh.nodes[t[2]], mesh.nodes[t[3]]);
     if (sj <= 0.0) ++inverted;
     min_sj = std::min(min_sj, sj);
   }
-  if (!std::isfinite(min_sj)) min_sj = 1.0;
-  return {min_sj, inverted};
+  return {std::isfinite(min_sj) ? min_sj : 1.0, inverted};
+}
+
+std::vector<double> compute_cad_aspect_ratios(const geom::Model& model) {
+  std::vector<double> cad_aspect(model.volumes().size(), 0.0);
+  std::unordered_map<std::uint32_t, double> cad_area;
+  for (const auto& s : model.surfaces()) {
+    if (s.fwd_vol.valid()) cad_area[s.fwd_vol.value] += s.area;
+    if (s.rev_vol.valid()) cad_area[s.rev_vol.value] += s.area;
+  }
+  for (std::size_t vi = 0; vi < model.volumes().size(); ++vi) {
+    const auto& gv = model.volumes()[vi];
+    const double a = cad_area[gv.id.value];
+    const double thick = (a > 0.0) ? (2.0 * gv.volume / a) : 0.0;
+    if (thick > 0.0) cad_aspect[vi] = gv.bbox.diagonal() / thick;
+  }
+  return cad_aspect;
 }
 
 void promote_fem_mesh_to_order2(FacetModel& mesh) {
@@ -89,8 +99,20 @@ Result<FacetingResult> generate_fem_volume_mesh(const geom::Model& model,
   bool modified = false;
   if (spec.generate_volume_tets && spec.optimize_mesh) {
     report_progress(spec.progress, 0.85, "Optimizing 3D volume blocks");
-    if (optimize_fem_blocks(out.model, &model, 0.20, optimize_vols) > 0) {
+    if (optimize_fem_blocks(out.model, &model, 0.25, optimize_vols, false) > 0) {
       out.flipped_volumes += orient_volumes_outward(out.model);
+      modified = true;
+    }
+    // Guarded linear cavity repair on non-thin blocks (0 CAD surface mutations, 0 slow projections).
+    const std::vector<double> cad_aspect = compute_cad_aspect_ratios(model);
+    std::set<std::size_t> bad_non_thin;
+    for (std::size_t vi = 0; vi < out.model.volumes.size() && vi < model.volumes().size(); ++vi) {
+      if (optimize_vols && optimize_vols->count(vi) == 0) continue;
+      if (cad_aspect[vi] <= 500.0) bad_non_thin.insert(vi);
+    }
+    if (!bad_non_thin.empty() &&
+        repair_poor_tets_cavity(out.model, &model, 0.15, &bad_non_thin) > 0) {
+      optimize_fem_blocks(out.model, &model, 0.25, &bad_non_thin, false);
       modified = true;
     }
   }
@@ -133,103 +155,56 @@ Result<AutoRefineResult> auto_refine_geom_model(const geom::Model& model,
                          ? cur_spec.deflection
                          : std::max(model.tolerances().deflection, diag * 1e-3);
 
-  std::vector<double> cad_aspect(model.volumes().size(), 0.0);
-  {
-    std::unordered_map<std::uint32_t, double> cad_area;
-    for (const auto& s : model.surfaces()) {
-      if (s.fwd_vol.valid()) cad_area[s.fwd_vol.value] += s.area;
-      if (s.rev_vol.valid()) cad_area[s.rev_vol.value] += s.area;
-    }
-    for (std::size_t vi = 0; vi < model.volumes().size(); ++vi) {
-      const auto& gv = model.volumes()[vi];
-      const double a = cad_area[gv.id.value];
-      const double thick = (a > 0.0) ? (2.0 * gv.volume / a) : 0.0;
-      if (thick > 0.0) cad_aspect[vi] = gv.bbox.diagonal() / thick;
-    }
-  }
+  const std::vector<double> cad_aspect = compute_cad_aspect_ratios(model);
   std::set<std::size_t> scoped_vols;
   std::set<std::size_t> scoped_surfs;
   std::set<std::uint32_t> active_region_ids(opts.target_regions.begin(), opts.target_regions.end());
+  auto add_vol_id = [&](std::uint32_t vid) {
+    for (std::size_t vi = 0; vi < model.volumes().size(); ++vi)
+      if (model.volumes()[vi].id.value == vid) scoped_vols.insert(vi);
+  };
+  auto add_surf_id = [&](std::uint32_t sid, bool record_surf) {
+    for (std::size_t si = 0; si < model.surfaces().size(); ++si) {
+      if (model.surfaces()[si].id.value != sid) continue;
+      if (record_surf) scoped_surfs.insert(si);
+      add_vol_id(model.surfaces()[si].fwd_vol.value);
+      add_vol_id(model.surfaces()[si].rev_vol.value);
+    }
+  };
   if (opts.local_mode) {
-    for (const VolumeId vid : opts.target_volumes) {
-      for (std::size_t vi = 0; vi < model.volumes().size(); ++vi) {
-        if (model.volumes()[vi].id == vid) scoped_vols.insert(vi);
-      }
-    }
-    for (const SurfaceId sid : opts.target_surfaces) {
-      for (std::size_t si = 0; si < model.surfaces().size(); ++si) {
-        if (model.surfaces()[si].id != sid) continue;
-        scoped_surfs.insert(si);
-        for (std::size_t vi = 0; vi < model.volumes().size(); ++vi) {
-          if (model.volumes()[vi].id == model.surfaces()[si].fwd_vol ||
-              model.volumes()[vi].id == model.surfaces()[si].rev_vol) {
-            scoped_vols.insert(vi);
-          }
-        }
-      }
-    }
+    for (const VolumeId vid : opts.target_volumes) add_vol_id(vid.value);
+    for (const SurfaceId sid : opts.target_surfaces) add_surf_id(sid.value, true);
     if (active_region_ids.empty() && opts.target_volumes.empty() && opts.target_surfaces.empty()) {
       for (const auto& r : cur_spec.regions) active_region_ids.insert(r.id);
     }
     for (const auto& r : cur_spec.regions) {
       if (active_region_ids.count(r.id) == 0) continue;
       if (r.scoped_only && (!r.scope_volumes.empty() || !r.scope_surfaces.empty())) {
-        for (std::uint32_t vid : r.scope_volumes) {
-          for (std::size_t vi = 0; vi < model.volumes().size(); ++vi) {
-            if (model.volumes()[vi].id.value == vid) scoped_vols.insert(vi);
-          }
-        }
-        for (std::uint32_t sid : r.scope_surfaces) {
-          for (std::size_t si = 0; si < model.surfaces().size(); ++si) {
-            if (model.surfaces()[si].id.value != sid) continue;
-            for (std::size_t vi = 0; vi < model.volumes().size(); ++vi) {
-              if (model.volumes()[vi].id == model.surfaces()[si].fwd_vol ||
-                  model.volumes()[vi].id == model.surfaces()[si].rev_vol) scoped_vols.insert(vi);
-            }
-          }
-        }
+        for (std::uint32_t vid : r.scope_volumes) add_vol_id(vid);
+        for (std::uint32_t sid : r.scope_surfaces) add_surf_id(sid, false);
       } else {
-        for (std::size_t vi = 0; vi < model.volumes().size(); ++vi) {
+        for (std::size_t vi = 0; vi < model.volumes().size(); ++vi)
           if (refinement_region_overlaps_bbox(r, model.volumes()[vi].bbox)) scoped_vols.insert(vi);
-        }
       }
     }
   } else {
-    for (std::size_t vi = 0; vi < model.volumes().size(); ++vi) {
-      if (base_spec.per_volume.count(model.volumes()[vi].id) != 0) scoped_vols.insert(vi);
-    }
-    for (const auto& s : model.surfaces()) {
-      if (base_spec.per_surface.count(s.id) == 0) continue;
-      for (std::size_t vi = 0; vi < model.volumes().size(); ++vi) {
-        if (model.volumes()[vi].id == s.fwd_vol || model.volumes()[vi].id == s.rev_vol) scoped_vols.insert(vi);
-      }
-    }
+    for (const auto& v : model.volumes()) if (base_spec.per_volume.count(v.id)) add_vol_id(v.id.value);
+    for (const auto& s : model.surfaces()) if (base_spec.per_surface.count(s.id)) add_surf_id(s.id.value, false);
   }
   const bool has_scoped_targets = opts.local_mode || !scoped_vols.empty();
+  const int final_order = base_spec.element_order;
+  const bool final_fast_order2 = base_spec.fast_order2;
+  cur_spec.element_order = 1;
 
   AutoRefineResult out;
   std::set<VolumeId> touched_vols;
   std::set<SurfaceId> touched_surfs;
 
-  for (int iter = 0; iter < max_iters; ++iter) {
-    if (cur_spec.cancel.is_cancelled()) {
-      return Result<AutoRefineResult>::err(ErrorCode::Cancelled, "Auto-refine cancelled");
-    }
-    auto fres = generate_fem_volume_mesh(model, cur_spec, opts.local_mode ? &scoped_vols : nullptr);
-    if (fres.is_err()) {
-      if (iter > 0 && !out.faceting.model.volumes.empty()) break;
-      return Result<AutoRefineResult>::err(fres.error().code, fres.error().message);
-    }
-
-    out.faceting = std::move(fres.value());
-    out.iterations_run = iter + 1;
-
-    const FacetModel& fm = out.faceting.model;
-    std::set<std::size_t> bad_vol_indices;
+  auto evaluate_mesh = [&](const FacetModel& fm, const AccuracyReport& acc) {
+    std::set<std::size_t> bad;
     out.total_open_edges = 0;
     out.min_scaled_jacobian = 1.0;
     out.inverted_tets = 0;
-
     for (std::size_t vi = 0; vi < fm.volumes.size(); ++vi) {
       if (opts.local_mode && scoped_vols.count(vi) == 0) continue;
       if (opts.local_mode && vi < model.volumes().size()) {
@@ -241,69 +216,38 @@ Result<AutoRefineResult> auto_refine_geom_model(const geom::Model& model,
       }
       const std::size_t oe = count_volume_open_edges(fm, static_cast<std::uint32_t>(vi));
       out.total_open_edges += oe;
-      if (oe > 0) bad_vol_indices.insert(vi);
-
-      if (vi < out.faceting.accuracy.volumes.size() &&
-          out.faceting.accuracy.volumes[vi].rel_volume_error > opts.max_rel_volume_error) {
-        bad_vol_indices.insert(vi);
+      if (oe > 0) bad.insert(vi);
+      if (vi < acc.volumes.size() && acc.volumes[vi].rel_volume_error > opts.max_rel_volume_error) {
+        bad.insert(vi);
       }
-
       if (cur_spec.generate_volume_tets) {
         const auto [sj, inv] = volume_tet4_scaled_jacobian(fm, static_cast<std::uint32_t>(vi));
         out.min_scaled_jacobian = std::min(out.min_scaled_jacobian, sj);
         out.inverted_tets += inv;
         const bool is_thin_shell = (vi < cad_aspect.size() && cad_aspect[vi] > 500.0);
         const bool monitor_sj = !is_thin_shell && (opts.local_mode || !has_scoped_targets || scoped_vols.count(vi) != 0);
-        if (inv > 0 || (monitor_sj && sj < opts.min_scaled_jacobian)) {
-          bad_vol_indices.insert(vi);
-        }
+        if (inv > 0 || (monitor_sj && sj < opts.min_scaled_jacobian)) bad.insert(vi);
       }
     }
+    return bad;
+  };
 
-    if (bad_vol_indices.empty()) {
-      out.converged = true;
-      break;
-    }
-    bool explicit_region_pass = opts.local_mode && !active_region_ids.empty() &&
-                                opts.target_volumes.empty() && opts.target_surfaces.empty();
-    if (explicit_region_pass) {
-      for (const auto& r : cur_spec.regions) {
-        if (active_region_ids.count(r.id) != 0 && r.max_mesh_size <= 0.0 && r.min_mesh_size <= 0.0) {
-          explicit_region_pass = false;
-          break;
-        }
-      }
-    }
-    if (explicit_region_pass && out.total_open_edges == 0 && out.inverted_tets == 0) {
-      out.converged = true;
-      break;
-    }
-    if (cur_spec.generate_volume_tets && out.total_open_edges == 0 &&
-        out.inverted_tets == 0 && opts.max_total_elements > 0 &&
-        out.faceting.quality.total_tetrahedra >= opts.max_total_elements) {
-      break;
-    }
-
-    // Tighten sizing/deflection/angle only on offending volumes and their bounding surfaces.
+  auto tighten_step = [&](const FacetModel& fm, const AccuracyReport& acc,
+                          const std::set<std::size_t>& bad_vol_indices) -> bool {
     bool any_tightened = false;
     double step_factor = factor;
-    if (out.faceting.accuracy.max_rel_volume_error > opts.max_rel_volume_error &&
-        opts.max_rel_volume_error > 0.0) {
+    if (acc.max_rel_volume_error > opts.max_rel_volume_error && opts.max_rel_volume_error > 0.0) {
       step_factor = std::min(
-          factor, std::max(0.25, 0.5 * opts.max_rel_volume_error /
-                                     out.faceting.accuracy.max_rel_volume_error));
-    }
-    if (cur_spec.generate_volume_tets && out.faceting.quality.total_tetrahedra > 100000) {
-      step_factor = std::max(step_factor, 0.72);
-    }
-    if (!has_scoped_targets ||
-        out.faceting.accuracy.max_rel_volume_error > opts.max_rel_volume_error) {
+          factor, std::max(0.25, 0.5 * opts.max_rel_volume_error / acc.max_rel_volume_error));
       const double cur_ang = (cur_spec.angular_deg > 0.0) ? cur_spec.angular_deg : 15.0;
       const double next_ang = std::max(5.0, cur_ang * 0.72);
       if (next_ang < cur_ang - 1e-6) {
         cur_spec.angular_deg = next_ang;
         any_tightened = true;
       }
+    }
+    if (cur_spec.generate_volume_tets && total_tetrahedra(fm) > 100000) {
+      step_factor = std::max(step_factor, 0.72);
     }
 
     for (std::size_t vi : bad_vol_indices) {
@@ -432,7 +376,6 @@ Result<AutoRefineResult> auto_refine_geom_model(const geom::Model& model,
       }
     }
 
-    // If running OCCT and deflection tightened, propagate tighter min into global spec too.
     if (cur_spec.backend == MesherBackend::Occt) {
       double min_d = base_defl;
       for (const auto& [_, ov] : cur_spec.per_volume) {
@@ -440,9 +383,110 @@ Result<AutoRefineResult> auto_refine_geom_model(const geom::Model& model,
       }
       cur_spec.deflection = min_d;
     }
-    if (!any_tightened) break;
+    return any_tightened;
+  };
+
+  bool skip_to_converged = false;
+  if (opts.initial_mesh != nullptr &&
+      opts.initial_mesh->volumes.size() == model.volumes().size() &&
+      !opts.initial_mesh->volumes.empty() &&
+      (!cur_spec.generate_volume_tets || total_tetrahedra(*opts.initial_mesh) > 0)) {
+    report_progress(cur_spec.progress, 0.05, "Running adaptive conformal repair");
+    auto accept_mesh = [&](FacetModel m, const AccuracyReport& a, int iters) {
+      out.faceting.model = std::move(m);
+      out.faceting.accuracy = a;
+      out.faceting.quality = compute_facet_quality(out.faceting.model);
+      out.faceting.quality.total_tetrahedra = total_tetrahedra(out.faceting.model);
+      out.converged = true; out.iterations_run = iters; skip_to_converged = true;
+    };
+    const AccuracyReport acc0 = audit_faceting_accuracy(model, *opts.initial_mesh);
+    std::set<std::size_t> bad = evaluate_mesh(*opts.initial_mesh, acc0);
+    if (bad.empty()) {
+      accept_mesh(*opts.initial_mesh, acc0, 0);
+    } else if (cur_spec.generate_volume_tets && out.total_open_edges == 0) {
+      FacetModel opt_m = *opts.initial_mesh;
+      if (opt_m.elem_order == 2) {
+        for (auto& s : opt_m.surfaces) s.tri6.clear();
+        for (auto& v : opt_m.volumes) v.tet10.clear();
+        opt_m.elem_order = 1;
+      }
+      for (std::size_t vi : bad) if (vi < model.volumes().size()) touched_vols.insert(model.volumes()[vi].id);
+      if (cur_spec.optimize_mesh) {
+        optimize_fem_blocks(opt_m, &model, std::max(0.20, opts.min_scaled_jacobian + 0.05), &bad, true);
+      }
+      AccuracyReport acc_c = audit_faceting_accuracy(model, opt_m);
+      bad = evaluate_mesh(opt_m, acc_c);
+      for (int p = 0; p < 2 && !bad.empty(); ++p) {
+        if (adaptive_conformal_refine_fem(opt_m, &model, bad, opts) == 0) break;
+        acc_c = audit_faceting_accuracy(model, opt_m);
+        bad = evaluate_mesh(opt_m, acc_c);
+        if (bad.empty() && out.total_open_edges == 0 && out.inverted_tets == 0) break;
+      }
+      if (bad.empty() && out.total_open_edges == 0 && out.inverted_tets == 0) {
+        accept_mesh(std::move(opt_m), acc_c, 1);
+      } else {
+        tighten_step(opt_m, acc_c, bad);
+      }
+    } else {
+      tighten_step(*opts.initial_mesh, acc0, bad);
+    }
   }
 
+  for (int iter = 0; !skip_to_converged && iter < max_iters; ++iter) {
+    if (cur_spec.cancel.is_cancelled()) {
+      return Result<AutoRefineResult>::err(ErrorCode::Cancelled, "Auto-refine cancelled");
+    }
+    auto fres = generate_fem_volume_mesh(model, cur_spec, opts.local_mode ? &scoped_vols : nullptr);
+    if (fres.is_err()) {
+      if (iter > 0 && !out.faceting.model.volumes.empty()) break;
+      return Result<AutoRefineResult>::err(fres.error().code, fres.error().message);
+    }
+    out.faceting = std::move(fres.value());
+    out.iterations_run = iter + 1;
+    std::set<std::size_t> bad_vol_indices = evaluate_mesh(out.faceting.model, out.faceting.accuracy);
+    if (bad_vol_indices.empty()) {
+      out.converged = true;
+      break;
+    }
+    bool explicit_region_pass = opts.local_mode && !active_region_ids.empty() &&
+                                opts.target_volumes.empty() && opts.target_surfaces.empty();
+    if (explicit_region_pass) {
+      for (const auto& r : cur_spec.regions) {
+        if (active_region_ids.count(r.id) != 0 && r.max_mesh_size <= 0.0 && r.min_mesh_size <= 0.0) {
+          explicit_region_pass = false;
+          break;
+        }
+      }
+    }
+    if (explicit_region_pass && out.total_open_edges == 0 && out.inverted_tets == 0) {
+      out.converged = true;
+      break;
+    }
+    if (cur_spec.generate_volume_tets && out.total_open_edges == 0 && out.inverted_tets == 0 &&
+        opts.max_total_elements > 0 &&
+        out.faceting.quality.total_tetrahedra >= opts.max_total_elements) {
+      break;
+    }
+    if (!tighten_step(out.faceting.model, out.faceting.accuracy, bad_vol_indices)) break;
+  }
+
+  if (final_order == 2 && !out.faceting.model.volumes.empty()) {
+    cur_spec.element_order = 2;
+    if (final_fast_order2) {
+      if (out.faceting.model.elem_order != 2) {
+        promote_fem_mesh_to_order2(out.faceting.model);
+        out.faceting.quality = compute_facet_quality(out.faceting.model);
+        out.faceting.quality.total_tetrahedra = total_tetrahedra(out.faceting.model);
+      }
+    } else if (out.faceting.model.elem_order != 2) {
+      auto o2 = generate_fem_volume_mesh(model, cur_spec, opts.local_mode ? &scoped_vols : nullptr);
+      if (o2.is_ok()) out.faceting = std::move(o2.value());
+    }
+  }
+
+  if (!out.faceting.model.volumes.empty()) {
+    out.faceting.quality.total_tetrahedra = total_tetrahedra(out.faceting.model);
+  }
   out.applied_spec = std::move(cur_spec);
   out.refined_volumes.assign(touched_vols.begin(), touched_vols.end());
   out.refined_surfaces.assign(touched_surfs.begin(), touched_surfs.end());

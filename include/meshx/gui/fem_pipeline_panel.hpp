@@ -49,6 +49,7 @@ class FemPipelinePanel : public QWidget {
   QLabel* local_current_elements_label() const { return local_cur_elems_lbl_; }
   QComboBox* local_target_mode_combo() const { return local_mode_cb_; }
   FemLocalRegionWidget* local_region_widget() const { return region_widget_; }
+  void refresh_icons(const QColor& color);
   void set_gmsh_threads(int threads);
   void set_gmsh_algorithm_2d(int algorithm);
   void set_gmsh_algorithm_3d(int algorithm);
@@ -73,7 +74,6 @@ class FemPipelinePanel : public QWidget {
   void imprint_requested(const QString& overlap_policy, const QString& iface_mode);
   void sync_sets_requested();
   void mesh_requested();
-  void auto_refine_requested();
   void local_target_apply_requested(const QString& target_kind,
                                     const std::vector<std::uint32_t>& entity_ids,
                                     double min_size,
@@ -92,7 +92,7 @@ class FemPipelinePanel : public QWidget {
 
  private:
   void refresh_local_element_count();
-  std::array<CollapsibleCard*, 8> cards_{};
+  std::array<CollapsibleCard*, 7> cards_{};
   QComboBox* source_unit_cb_ = nullptr;
   QLabel* file_unit_lbl_ = nullptr;
   QDoubleSpinBox* heal_tol_sb_ = nullptr;
@@ -109,9 +109,6 @@ class FemPipelinePanel : public QWidget {
   QCheckBox* curvature_cb_ = nullptr;
   QDoubleSpinBox* gradation_sb_ = nullptr;
   QCheckBox* optimize_cb_ = nullptr;
-
-  QDoubleSpinBox* min_sj_sb_ = nullptr;
-  QSpinBox* max_iters_sb_ = nullptr;
   QSpinBox* max_elements_sb_ = nullptr;
   QLabel* cur_elems_lbl_ = nullptr;
   QComboBox* local_kind_cb_ = nullptr;

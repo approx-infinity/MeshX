@@ -73,7 +73,7 @@ void MainWindow::open_python_cad_file(const QString& path,
         if (!ok) {
           on_step_finished(pipeline_state_, StepId::Import, false, secs, err.toStdString());
           command_dock_->log_error("Python CAD import failed: " + err);
-          command_dock_->show_console_tab();
+          if (!command_dock_->is_terminal_active()) command_dock_->show_console_tab();
           command_dock_->echo_command(cmd, false);
           return;
         }

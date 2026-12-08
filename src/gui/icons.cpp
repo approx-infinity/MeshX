@@ -2,16 +2,25 @@
 #include "meshx/gui/icons.hpp"
 
 #include <QHash>
+#include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
 
 #include <cstdint>
 
-#include "meshx/gui/design_tokens.hpp"
+#include "icons_internal.hpp"
 
 namespace meshx::gui {
 namespace {
+
+using detail::IconPalette;
+using detail::draw_iso_edges;
+using detail::iso_left;
+using detail::iso_right;
+using detail::iso_top;
+using detail::make_palette;
+using detail::with_alpha;
 
 std::uint64_t cache_key(IconId id, const QColor& c, int size) {
   return (static_cast<std::uint64_t>(id) << 48) |
@@ -19,13 +28,349 @@ std::uint64_t cache_key(IconId id, const QColor& c, int size) {
          static_cast<std::uint64_t>(c.rgba());
 }
 
-void draw_cube_outline(QPainter& p) {
-  QPolygonF top({{12, 3.5}, {20, 8}, {12, 12.5}, {4, 8}});
-  QPolygonF left({{4, 8}, {12, 12.5}, {12, 20.5}, {4, 16}});
-  QPolygonF right({{20, 8}, {12, 12.5}, {12, 20.5}, {20, 16}});
-  p.drawPolygon(top);
-  p.drawPolygon(left);
-  p.drawPolygon(right);
+void draw_tray_arrow(QPainter& p, const IconPalette& pal, const QColor& arrow_col, bool down) {
+  QPainterPath tray;
+  tray.moveTo(4.5, 14.5);
+  tray.lineTo(4.5, 17.6);
+  tray.quadTo(4.5, 19.6, 6.5, 19.6);
+  tray.lineTo(17.5, 19.6);
+  tray.quadTo(19.5, 19.6, 19.5, 17.6);
+  tray.lineTo(19.5, 14.5);
+  p.setBrush(Qt::NoBrush);
+  p.setPen(QPen(pal.ink, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  p.drawPath(tray);
+
+  p.setPen(QPen(arrow_col, 1.85, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  if (down) {
+    p.drawLine(QPointF(12.0, 4.2), QPointF(12.0, 14.5));
+    p.drawPolyline(QPolygonF({{8.4, 11.1}, {12.0, 14.7}, {15.6, 11.1}}));
+  } else {
+    p.drawLine(QPointF(12.0, 14.8), QPointF(12.0, 4.5));
+    p.drawPolyline(QPolygonF({{8.4, 7.9}, {12.0, 4.3}, {15.6, 7.9}}));
+  }
+}
+
+void paint_core_icon(QPainter& p, IconId id, const IconPalette& pal) {
+  const int a_fill = pal.dark_bg ? 72 : 48;
+  const int a_mid = pal.dark_bg ? 105 : 78;
+
+  switch (id) {
+    case IconId::AppLogo: {
+      p.setPen(QPen(pal.ink, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.blue, pal.dark_bg ? 190 : 170));
+      p.drawPolygon(iso_top(12.0, 12.0, 8.0, 4.5));
+      p.setBrush(with_alpha(pal.sky, pal.dark_bg ? 160 : 140));
+      p.drawPolygon(iso_left(12.0, 12.0, 8.0, 4.5));
+      p.setBrush(with_alpha(pal.teal, pal.dark_bg ? 190 : 170));
+      p.drawPolygon(iso_right(12.0, 12.0, 8.0, 4.5));
+      p.setPen(QPen(with_alpha(pal.surface, 230), 1.15, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(12.0, 12.0), QPointF(20.0, 16.5));
+      p.drawLine(QPointF(20.0, 7.5), QPointF(12.0, 21.0));
+      p.drawLine(QPointF(4.0, 7.5), QPointF(12.0, 12.0));
+      break;
+    }
+    case IconId::Import:
+      draw_tray_arrow(p, pal, pal.blue, true);
+      break;
+    case IconId::Export:
+      draw_tray_arrow(p, pal, pal.teal, false);
+      break;
+    case IconId::Open: {
+      QPainterPath back;
+      back.moveTo(3.8, 7.2);
+      back.quadTo(3.8, 5.6, 5.4, 5.6);
+      back.lineTo(9.4, 5.6);
+      back.lineTo(11.3, 7.8);
+      back.lineTo(18.6, 7.8);
+      back.quadTo(20.2, 7.8, 20.2, 9.4);
+      back.lineTo(20.2, 17.2);
+      back.quadTo(20.2, 18.6, 18.8, 18.6);
+      back.lineTo(5.2, 18.6);
+      back.quadTo(3.8, 18.6, 3.8, 17.2);
+      back.closeSubpath();
+      p.setPen(QPen(pal.ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.amber, pal.dark_bg ? 48 : 34));
+      p.drawPath(back);
+
+      QPainterPath front;
+      front.moveTo(3.8, 10.6);
+      front.lineTo(20.2, 10.6);
+      front.lineTo(19.2, 17.4);
+      front.quadTo(19.0, 18.6, 17.8, 18.6);
+      front.lineTo(5.0, 18.6);
+      front.quadTo(3.8, 18.6, 3.8, 17.4);
+      front.closeSubpath();
+      p.setBrush(with_alpha(pal.amber, pal.dark_bg ? 92 : 68));
+      p.drawPath(front);
+      break;
+    }
+    case IconId::Save: {
+      QPainterPath body;
+      body.moveTo(5.5, 4.2);
+      body.lineTo(16.2, 4.2);
+      body.lineTo(19.8, 7.8);
+      body.lineTo(19.8, 18.3);
+      body.quadTo(19.8, 19.8, 18.3, 19.8);
+      body.lineTo(5.7, 19.8);
+      body.quadTo(4.2, 19.8, 4.2, 18.3);
+      body.lineTo(4.2, 5.7);
+      body.quadTo(4.2, 4.2, 5.5, 4.2);
+      p.setPen(QPen(pal.ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.blue, pal.dark_bg ? 42 : 28));
+      p.drawPath(body);
+      p.setBrush(with_alpha(pal.blue, a_mid));
+      p.setPen(QPen(pal.ink, 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawRoundedRect(QRectF(7.6, 4.2, 6.8, 4.6), 0.8, 0.8);
+      p.setBrush(with_alpha(pal.surface, pal.dark_bg ? 185 : 225));
+      p.drawRoundedRect(QRectF(7.2, 13.0, 9.6, 6.8), 1.0, 1.0);
+      p.setPen(QPen(pal.ink_soft, 1.15, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(9.0, 15.6), QPointF(15.0, 15.6));
+      p.drawLine(QPointF(9.0, 17.8), QPointF(13.2, 17.8));
+      break;
+    }
+    case IconId::Recipe: {
+      p.setPen(QPen(pal.ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.amber, pal.dark_bg ? 45 : 32));
+      p.drawRoundedRect(QRectF(5.2, 3.8, 13.6, 16.4), 2.0, 2.0);
+      p.setPen(QPen(pal.amber, 1.6, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(8.2, 8.2), QPointF(15.8, 8.2));
+      p.setPen(QPen(pal.ink_soft, 1.35, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(8.2, 12.0), QPointF(15.8, 12.0));
+      p.drawLine(QPointF(8.2, 15.8), QPointF(13.2, 15.8));
+      break;
+    }
+    case IconId::Script: {
+      p.setPen(QPen(pal.ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.blue, pal.dark_bg ? 48 : 24));
+      p.drawRoundedRect(QRectF(3.8, 4.8, 16.4, 14.4), 2.4, 2.4);
+      p.setPen(QPen(pal.teal, 1.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolyline(QPolygonF({{7.6, 9.2}, {10.8, 12.0}, {7.6, 14.8}}));
+      p.setPen(QPen(pal.blue, 1.7, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(12.2, 14.8), QPointF(16.4, 14.8));
+      break;
+    }
+    case IconId::RunAll:
+    case IconId::Play: {
+      QPainterPath tri;
+      tri.moveTo(7.4, 5.4);
+      tri.lineTo(18.2, 11.4);
+      tri.quadTo(19.0, 12.0, 18.2, 12.6);
+      tri.lineTo(7.4, 18.6);
+      tri.quadTo(6.5, 19.0, 6.5, 18.0);
+      tri.lineTo(6.5, 6.0);
+      tri.quadTo(6.5, 5.0, 7.4, 5.4);
+      p.setBrush(with_alpha(pal.green, pal.dark_bg ? 82 : 56));
+      p.setPen(QPen(pal.green, 1.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPath(tri);
+      break;
+    }
+    case IconId::Heal: {
+      // CAD surface seam stitch / repair
+      p.setPen(QPen(pal.ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.green, a_fill));
+      p.drawRoundedRect(QRectF(4.4, 4.4, 15.2, 15.2), 3.0, 3.0);
+      p.setPen(QPen(pal.green, 1.65, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(12.0, 5.2), QPointF(12.0, 18.8));
+      p.drawLine(QPointF(9.2, 9.2), QPointF(14.8, 9.2));
+      p.drawLine(QPointF(9.2, 14.8), QPointF(14.8, 14.8));
+      break;
+    }
+    case IconId::Imprint: {
+      p.setPen(QPen(pal.blue, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.blue, a_fill));
+      p.drawRoundedRect(QRectF(4.0, 5.0, 10.5, 10.5), 1.8, 1.8);
+      p.setPen(QPen(pal.teal, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.teal, a_fill));
+      p.drawRoundedRect(QRectF(9.5, 8.5, 10.5, 10.5), 1.8, 1.8);
+      p.setPen(QPen(pal.ink, 1.45, Qt::SolidLine, Qt::RoundCap));
+      p.drawRect(QRectF(9.5, 8.5, 5.0, 7.0));
+      break;
+    }
+    case IconId::Materials: {
+      p.setPen(QPen(pal.ink, 1.35));
+      p.setBrush(with_alpha(pal.amber, a_mid));
+      p.drawEllipse(QPointF(9.2, 9.8), 4.6, 4.6);
+      p.setBrush(with_alpha(pal.blue, a_mid));
+      p.drawEllipse(QPointF(14.8, 9.8), 4.6, 4.6);
+      p.setBrush(with_alpha(pal.teal, a_mid));
+      p.drawEllipse(QPointF(12.0, 14.8), 4.6, 4.6);
+      break;
+    }
+    case IconId::Boundary: {
+      p.setPen(QPen(pal.ink, 1.65, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(5.5, 4.5), QPointF(5.5, 19.5));
+      p.setPen(QPen(pal.ink_soft, 1.2, Qt::SolidLine, Qt::RoundCap));
+      for (qreal y : {6.5, 10.5, 14.5, 18.0}) {
+        p.drawLine(QPointF(5.5, y), QPointF(3.5, y + 1.8));
+      }
+      p.setPen(QPen(pal.orange, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolyline(QPolygonF({{18.2, 6.2}, {9.4, 12.0}, {18.2, 17.8}}));
+      p.drawPolyline(QPolygonF({{15.4, 14.4}, {18.4, 17.8}, {14.2, 18.6}}));
+      break;
+    }
+    case IconId::Graveyard: {
+      p.setPen(QPen(pal.amber, 1.5, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(Qt::NoBrush);
+      p.drawRoundedRect(QRectF(3.8, 3.8, 16.4, 16.4), 1.8, 1.8);
+      p.setPen(QPen(pal.ink, 1.45, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.blue, a_fill));
+      p.drawRoundedRect(QRectF(7.6, 7.6, 8.8, 8.8), 1.2, 1.2);
+      break;
+    }
+    case IconId::Facet: {
+      p.setPen(QPen(pal.ink, 1.45, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.teal, a_fill));
+      p.drawPolygon(QPolygonF({{12.0, 3.3}, {19.8, 7.7}, {19.8, 16.3},
+                               {12.0, 20.7}, {4.2, 16.3}, {4.2, 7.7}}));
+      p.setPen(QPen(pal.teal, 1.25, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(12.0, 3.3), QPointF(12.0, 20.7));
+      p.drawLine(QPointF(4.2, 7.7), QPointF(19.8, 16.3));
+      p.drawLine(QPointF(19.8, 7.7), QPointF(4.2, 16.3));
+      break;
+    }
+    case IconId::Verify: {
+      QPainterPath shield;
+      shield.moveTo(12.0, 3.6);
+      shield.lineTo(18.8, 6.2);
+      shield.lineTo(18.8, 11.4);
+      shield.quadTo(18.8, 16.8, 12.0, 20.4);
+      shield.quadTo(5.2, 16.8, 5.2, 11.4);
+      shield.lineTo(5.2, 6.2);
+      shield.closeSubpath();
+      p.setBrush(with_alpha(pal.green, pal.dark_bg ? 70 : 42));
+      p.setPen(QPen(pal.green, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPath(shield);
+      p.setBrush(Qt::NoBrush);
+      p.setPen(QPen(pal.green, 1.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawPolyline(QPolygonF({{8.6, 12.1}, {11.1, 14.7}, {15.7, 9.4}}));
+      break;
+    }
+    case IconId::EyeOn: {
+      QPainterPath eye;
+      eye.moveTo(3.6, 12.0);
+      eye.quadTo(12.0, 5.2, 20.4, 12.0);
+      eye.quadTo(12.0, 18.8, 3.6, 12.0);
+      p.setPen(QPen(pal.ink, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.sky, pal.dark_bg ? 40 : 25));
+      p.drawPath(eye);
+      p.setBrush(pal.blue);
+      p.setPen(Qt::NoPen);
+      p.drawEllipse(QPointF(12.0, 12.0), 2.5, 2.5);
+      break;
+    }
+    case IconId::EyeOff: {
+      QPainterPath eye;
+      eye.moveTo(3.6, 12.0);
+      eye.quadTo(12.0, 5.2, 20.4, 12.0);
+      eye.quadTo(12.0, 18.8, 3.6, 12.0);
+      p.setPen(QPen(pal.ink_soft, 1.45, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(Qt::NoBrush);
+      p.drawPath(eye);
+      p.setPen(QPen(pal.red, 1.75, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(5.0, 19.0), QPointF(19.0, 5.0));
+      break;
+    }
+    case IconId::ThemeToggle: {
+      // Minimalist tilted half-contrast disc
+      p.save();
+      p.translate(12.0, 12.0);
+      p.rotate(-28.0);
+      p.setPen(QPen(pal.ink, 1.55));
+      p.setBrush(Qt::NoBrush);
+      p.drawEllipse(QPointF(0.0, 0.0), 7.4, 7.4);
+      QPainterPath half;
+      half.moveTo(0.0, -7.4);
+      half.arcTo(QRectF(-7.4, -7.4, 14.8, 14.8), 90.0, 180.0);
+      half.closeSubpath();
+      p.setBrush(with_alpha(pal.ink, 220));
+      p.setPen(Qt::NoPen);
+      p.drawPath(half);
+      p.restore();
+      break;
+    }
+    case IconId::Cancel:
+      p.setPen(QPen(pal.red, 1.9, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(6.5, 6.5), QPointF(17.5, 17.5));
+      p.drawLine(QPointF(17.5, 6.5), QPointF(6.5, 17.5));
+      break;
+    case IconId::Trash:
+      p.setPen(QPen(pal.red, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawLine(QPointF(5.2, 7.2), QPointF(18.8, 7.2));
+      p.drawLine(QPointF(9.6, 4.6), QPointF(14.4, 4.6));
+      p.setBrush(with_alpha(pal.red, pal.dark_bg ? 40 : 24));
+      p.drawRoundedRect(QRectF(7.0, 7.2, 10.0, 12.4), 1.6, 1.6);
+      p.setPen(QPen(pal.red, 1.2, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(10.2, 10.4), QPointF(10.2, 16.4));
+      p.drawLine(QPointF(13.8, 10.4), QPointF(13.8, 16.4));
+      break;
+    case IconId::Eraser: {
+      p.setPen(QPen(pal.ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.red, a_fill));
+      p.drawPolygon(QPolygonF({{5.2, 14.8}, {13.6, 5.8}, {19.2, 10.8}, {11.6, 19.2}, {7.0, 19.2}}));
+      p.setPen(QPen(pal.ink_soft, 1.35, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(9.6, 10.1), QPointF(15.2, 15.1));
+      p.drawLine(QPointF(11.6, 19.2), QPointF(19.6, 19.2));
+      break;
+    }
+    case IconId::Undo: {
+      p.setBrush(Qt::NoBrush);
+      p.setPen(QPen(pal.ink, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      QPainterPath path;
+      path.moveTo(6.2, 9.2);
+      path.lineTo(13.8, 9.2);
+      path.quadTo(18.8, 9.2, 18.8, 13.7);
+      path.quadTo(18.8, 18.2, 13.8, 18.2);
+      path.lineTo(9.4, 18.2);
+      p.drawPath(path);
+      p.drawPolyline(QPolygonF({{9.6, 5.8}, {5.8, 9.2}, {9.6, 12.6}}));
+      break;
+    }
+    case IconId::Redo: {
+      p.setBrush(Qt::NoBrush);
+      p.setPen(QPen(pal.ink, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      QPainterPath path;
+      path.moveTo(17.8, 9.2);
+      path.lineTo(10.2, 9.2);
+      path.quadTo(5.2, 9.2, 5.2, 13.7);
+      path.quadTo(5.2, 18.2, 10.2, 18.2);
+      path.lineTo(14.6, 18.2);
+      p.drawPath(path);
+      p.drawPolyline(QPolygonF({{14.4, 5.8}, {18.2, 9.2}, {14.4, 12.6}}));
+      break;
+    }
+    case IconId::PoorMarkers: {
+      // Subtle warning tetrahedron frame behind a 3-axis red indicator crosshair
+      p.setPen(QPen(pal.ink_soft, 1.15, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.red, pal.dark_bg ? 42 : 26));
+      p.drawPolygon(QPolygonF({{12.0, 3.6}, {20.0, 17.6}, {4.0, 17.6}}));
+      p.setPen(QPen(pal.red, 1.85, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(12.0, 4.8), QPointF(12.0, 19.6));
+      p.drawLine(QPointF(5.2, 16.0), QPointF(18.8, 8.6));
+      p.drawLine(QPointF(5.2, 8.6), QPointF(18.8, 16.0));
+      p.setBrush(pal.amber);
+      p.setPen(Qt::NoPen);
+      p.drawEllipse(QPointF(12.0, 12.3), 2.1, 2.1);
+      break;
+    }
+    default:
+      detail::paint_cad_icon(p, id, pal);
+      break;
+  }
+}
+
+QPixmap render_icon_pixmap(IconId id, const QColor& color, int size, qreal dpr, bool disabled) {
+  QPixmap pm(static_cast<int>(size * dpr), static_cast<int>(size * dpr));
+  pm.setDevicePixelRatio(dpr);
+  pm.fill(Qt::transparent);
+
+  QPainter p(&pm);
+  p.setRenderHint(QPainter::Antialiasing, true);
+  p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+  p.scale(size / 24.0, size / 24.0);
+
+  const IconPalette pal = make_palette(color, disabled);
+  paint_core_icon(p, id, pal);
+  return pm;
 }
 
 }  // namespace
@@ -37,462 +382,11 @@ QIcon make_icon(IconId id, const QColor& color, int size) {
     return it.value();
   }
 
-  constexpr qreal kDpr = 2.0;
-  QPixmap pm(static_cast<int>(size * kDpr), static_cast<int>(size * kDpr));
-  pm.setDevicePixelRatio(kDpr);
-  pm.fill(Qt::transparent);
-
-  QPainter p(&pm);
-  p.setRenderHint(QPainter::Antialiasing, true);
-  p.scale(size / 24.0, size / 24.0);
-
-  QPen pen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-  p.setPen(pen);
-  p.setBrush(Qt::NoBrush);
-
-  const Tokens& tok = active_tokens();
-  const QColor blue(37, 99, 235);
-  const QColor sky(56, 189, 248);
-  const QColor green(22, 163, 74);
-  const QColor mint(74, 222, 128);
-  const QColor amber(245, 158, 11);
-  const QColor gold(253, 224, 71);
-  const QColor orange(249, 115, 22);
-  const QColor violet(124, 58, 237);
-  const QColor teal(13, 148, 136);
-  const QColor red(220, 38, 38);
-  const QColor slate(203, 213, 225);
-  const QColor white(255, 255, 255);
-  QColor fill_subtle = sky;
-  fill_subtle.setAlpha(75);
-
-  switch (id) {
-    case IconId::AppLogo: {
-      QPolygonF top({{12, 3}, {20, 7.5}, {12, 12}, {4, 7.5}});
-      QPolygonF left({{4, 7.5}, {12, 12}, {12, 21}, {4, 16.5}});
-      QPolygonF right({{20, 7.5}, {12, 12}, {12, 21}, {20, 16.5}});
-      p.setBrush(QColor(tok.accent_primary));
-      p.setPen(QPen(QColor(tok.accent_hover), 1.3));
-      p.drawPolygon(top);
-      p.setBrush(QColor(tok.status_info));
-      p.drawPolygon(left);
-      p.setBrush(QColor(tok.status_pass));
-      p.drawPolygon(right);
-      p.setPen(QPen(white, 1.2));
-      p.drawLine(QPointF(12, 12), QPointF(20, 16.5));
-      p.drawLine(QPointF(20, 7.5), QPointF(12, 21));
-      break;
-    }
-    case IconId::Import:
-      p.setBrush(QColor(219, 234, 254));
-      p.setPen(QPen(blue, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawRoundedRect(QRectF(3.5, 13.5, 17, 6.5), 2, 2);
-      p.setPen(QPen(green, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawLine(QPointF(12, 3), QPointF(12, 14.5));
-      p.drawPolyline(QPolygonF({{8.2, 10.8}, {12, 14.8}, {15.8, 10.8}}));
-      break;
-    case IconId::Export:
-      p.setBrush(QColor(224, 242, 254));
-      p.setPen(QPen(teal, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawRoundedRect(QRectF(3.5, 13.5, 17, 6.5), 2, 2);
-      p.setPen(QPen(violet, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawLine(QPointF(12, 14.5), QPointF(12, 3.2));
-      p.drawPolyline(QPolygonF({{8.2, 7.0}, {12, 3.0}, {15.8, 7.0}}));
-      break;
-    case IconId::Open:
-      p.setBrush(amber);
-      p.setPen(QPen(QColor(180, 83, 9), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{3, 6}, {9, 6}, {11, 8.5}, {20, 8.5}, {20, 18.5}, {3, 18.5}}));
-      p.setBrush(gold);
-      p.drawPolygon(QPolygonF({{3, 10}, {21, 10}, {19.5, 19}, {3, 19}}));
-      break;
-    case IconId::Save:
-      p.setBrush(blue);
-      p.setPen(QPen(QColor(30, 64, 175), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{4, 4}, {17, 4}, {20, 7}, {20, 20}, {4, 20}}));
-      p.setBrush(slate);
-      p.drawRect(QRectF(7.5, 4, 8, 5));
-      p.setBrush(white);
-      p.drawRect(QRectF(6.5, 12.5, 11, 7.5));
-      break;
-    case IconId::Recipe:
-      p.setBrush(QColor(254, 249, 195));
-      p.setPen(QPen(amber, 1.5));
-      p.drawRoundedRect(QRectF(5, 3.5, 14, 17), 2, 2);
-      p.setPen(QPen(color, 1.5));
-      p.drawLine(QPointF(8, 8.5), QPointF(16, 8.5));
-      p.drawLine(QPointF(8, 12), QPointF(16, 12));
-      p.drawLine(QPointF(8, 15.5), QPointF(13, 15.5));
-      break;
-    case IconId::Script:
-      p.setBrush(QColor(30, 41, 59));
-      p.setPen(QPen(slate, 1.4));
-      p.drawRoundedRect(QRectF(3.5, 4.5, 17, 15), 2, 2);
-      p.setPen(QPen(mint, 1.8));
-      p.drawPolyline(QPolygonF({{7, 9.5}, {10.5, 12}, {7, 14.5}}));
-      p.setPen(QPen(sky, 1.8));
-      p.drawLine(QPointF(12, 14.5), QPointF(16.5, 14.5));
-      break;
-    case IconId::RunAll:
-    case IconId::Play:
-      p.setBrush(green);
-      p.setPen(QPen(QColor(21, 128, 61), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{6.5, 4.5}, {19.5, 12}, {6.5, 19.5}}));
-      break;
-    case IconId::Heal:
-      p.setBrush(QColor(220, 252, 231));
-      p.setPen(QPen(green, 1.6));
-      p.drawRoundedRect(QRectF(4, 4, 16, 16), 4, 4);
-      p.setPen(QPen(green, 2.2));
-      p.drawLine(QPointF(12, 8), QPointF(12, 16));
-      p.drawLine(QPointF(8, 12), QPointF(16, 12));
-      break;
-    case IconId::Imprint:
-      p.setBrush(QColor(191, 219, 254));
-      p.setPen(QPen(blue, 1.6));
-      p.drawRoundedRect(QRectF(3.5, 5.5, 10, 10), 1.5, 1.5);
-      p.setBrush(QColor(254, 215, 170));
-      p.setPen(QPen(orange, 1.6));
-      p.drawRoundedRect(QRectF(10.5, 8.5, 10, 10), 1.5, 1.5);
-      break;
-    case IconId::Materials:
-      p.setBrush(QColor(254, 215, 170)); p.setPen(QPen(orange, 1.4));
-      p.drawEllipse(QPointF(9, 10), 5, 5);
-      p.setBrush(QColor(191, 219, 254)); p.setPen(QPen(blue, 1.4));
-      p.drawEllipse(QPointF(15, 10), 5, 5);
-      p.setBrush(QColor(187, 247, 208)); p.setPen(QPen(green, 1.4));
-      p.drawEllipse(QPointF(12, 15), 5, 5);
-      break;
-    case IconId::Boundary:
-      p.setPen(QPen(teal, 2.0));
-      p.drawLine(QPointF(5, 4), QPointF(5, 20));
-      p.setPen(QPen(orange, 1.8));
-      p.drawPolyline(QPolygonF({{17, 6}, {9, 12}, {17, 18}}));
-      p.drawPolyline(QPolygonF({{14, 15}, {17, 18}, {13.5, 18.5}}));
-      break;
-    case IconId::Graveyard:
-      p.setPen(QPen(amber, 1.8));
-      p.drawRect(QRectF(3, 3, 18, 18));
-      p.setBrush(fill_subtle);
-      p.setPen(QPen(blue, 1.6));
-      p.drawRect(QRectF(7, 7, 10, 10));
-      break;
-    case IconId::Facet:
-      p.setBrush(QColor(204, 251, 241));
-      p.setPen(QPen(teal, 1.5));
-      p.drawPolygon(QPolygonF({{12, 3}, {20, 7.5}, {20, 16.5}, {12, 21}, {4, 16.5}, {4, 7.5}}));
-      p.drawLine(QPointF(12, 3), QPointF(12, 21));
-      p.drawLine(QPointF(4, 7.5), QPointF(20, 16.5));
-      p.drawLine(QPointF(20, 7.5), QPointF(4, 16.5));
-      break;
-    case IconId::Verify:
-      p.setBrush(green);
-      p.setPen(QPen(QColor(21, 128, 61), 1.4));
-      p.drawEllipse(QPointF(12, 12), 8.5, 8.5);
-      p.setPen(QPen(white, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolyline(QPolygonF({{8.0, 12.2}, {11.0, 15.2}, {16.4, 9.0}}));
-      break;
-    case IconId::PickVolume:
-      p.setPen(QPen(QColor(30, 64, 175), 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.setBrush(QColor(147, 197, 253));
-      p.drawPolygon(QPolygonF({{12, 3.5}, {20, 8}, {12, 12.5}, {4, 8}}));
-      p.setBrush(QColor(96, 165, 250));
-      p.drawPolygon(QPolygonF({{4, 8}, {12, 12.5}, {12, 20.5}, {4, 16}}));
-      p.setBrush(blue);
-      p.drawPolygon(QPolygonF({{20, 8}, {12, 12.5}, {12, 20.5}, {20, 16}}));
-      break;
-    case IconId::PickSurface:
-      p.setPen(QPen(color, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.setBrush(QColor(226, 232, 240));
-      p.drawPolygon(QPolygonF({{12, 3.5}, {20, 8}, {12, 12.5}, {4, 8}}));
-      p.drawPolygon(QPolygonF({{4, 8}, {12, 12.5}, {12, 20.5}, {4, 16}}));
-      p.setBrush(orange);
-      p.setPen(QPen(QColor(194, 65, 12), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{20, 8}, {12, 12.5}, {12, 20.5}, {20, 16}}));
-      break;
-    case IconId::Measure:
-      p.setBrush(QColor(254, 240, 138));
-      p.setPen(QPen(QColor(180, 83, 9), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{3.5, 15.5}, {15.5, 3.5}, {20.5, 8.5}, {8.5, 20.5}}));
-      p.setPen(QPen(QColor(146, 64, 14), 1.4));
-      p.drawLine(QPointF(7.5, 11.5), QPointF(10.0, 14.0));
-      p.drawLine(QPointF(10.5, 8.5), QPointF(13.0, 11.0));
-      p.drawLine(QPointF(13.5, 5.5), QPointF(16.0, 8.0));
-      break;
-    case IconId::ShadedEdges:
-      p.setBrush(QColor(147, 197, 253));
-      p.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      draw_cube_outline(p);
-      break;
-    case IconId::Shaded:
-      p.setBrush(QColor(96, 165, 250));
-      p.setPen(QPen(blue, 1.5));
-      p.drawEllipse(QPointF(12, 12), 8, 8);
-      break;
-    case IconId::ColorBy:
-      p.setPen(QPen(color, 1.2));
-      p.setBrush(blue);
-      p.drawChord(QRectF(4, 4, 16, 16), 90 * 16, 120 * 16);
-      p.setBrush(orange);
-      p.drawChord(QRectF(4, 4, 16, 16), 210 * 16, 120 * 16);
-      p.setBrush(green);
-      p.drawChord(QRectF(4, 4, 16, 16), 330 * 16, 120 * 16);
-      p.setBrush(white);
-      p.drawEllipse(QPointF(12, 12), 2.8, 2.8);
-      break;
-    case IconId::Wireframe:
-      p.setPen(QPen(teal, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawRect(QRectF(4, 7.5, 11, 11));
-      p.drawRect(QRectF(9, 4, 11, 11));
-      p.setPen(QPen(sky, 1.5));
-      p.drawLine(QPointF(4, 7.5), QPointF(9, 4));
-      p.drawLine(QPointF(15, 7.5), QPointF(20, 4));
-      p.drawLine(QPointF(15, 18.5), QPointF(20, 15));
-      p.drawLine(QPointF(4, 18.5), QPointF(9, 15));
-      break;
-    case IconId::XRay:
-      p.setBrush(QColor(237, 233, 254));
-      p.setPen(QPen(violet, 1.7));
-      p.drawEllipse(QPointF(12, 12), 8.5, 5.5);
-      p.setBrush(sky);
-      p.setPen(QPen(blue, 1.4));
-      p.drawEllipse(QPointF(12, 12), 2.8, 2.8);
-      break;
-    case IconId::VolumeEdges:
-      // 3D cube outline with internal tetrahedral edges highlighted in teal
-      p.setPen(QPen(teal, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{12, 3.5}, {20, 8}, {12, 20.5}, {4, 8}}));
-      p.drawLine(QPointF(4, 8), QPointF(20, 8));
-      p.drawLine(QPointF(12, 3.5), QPointF(12, 20.5));
-      p.setPen(QPen(sky, 1.2, Qt::DashLine, Qt::RoundCap));
-      p.drawLine(QPointF(4, 16), QPointF(20, 8));
-      p.drawLine(QPointF(4, 16), QPointF(12, 20.5));
-      p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      draw_cube_outline(p);
-      break;
-    case IconId::FitView:
-      p.setPen(QPen(blue, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolyline(QPolygonF({{4, 9}, {4, 4}, {9, 4}}));
-      p.drawPolyline(QPolygonF({{15, 4}, {20, 4}, {20, 9}}));
-      p.drawPolyline(QPolygonF({{20, 15}, {20, 20}, {15, 20}}));
-      p.drawPolyline(QPolygonF({{9, 20}, {4, 20}, {4, 15}}));
-      p.setBrush(orange);
-      p.setPen(QPen(QColor(194, 65, 12), 1.3));
-      p.drawRect(QRectF(8.5, 8.5, 7, 7));
-      break;
-    case IconId::ViewIso:
-      p.setBrush(fill_subtle);
-      draw_cube_outline(p);
-      break;
-    case IconId::ViewFront:
-      draw_cube_outline(p);
-      p.setBrush(blue);
-      p.drawPolygon(QPolygonF({{4, 8}, {12, 12.5}, {12, 20.5}, {4, 16}}));
-      break;
-    case IconId::ViewRight:
-      draw_cube_outline(p);
-      p.setBrush(teal);
-      p.drawPolygon(QPolygonF({{20, 8}, {12, 12.5}, {12, 20.5}, {20, 16}}));
-      break;
-    case IconId::ViewTop:
-      draw_cube_outline(p);
-      p.setBrush(sky);
-      p.drawPolygon(QPolygonF({{12, 3.5}, {20, 8}, {12, 12.5}, {4, 8}}));
-      break;
-    case IconId::Grid:
-      p.setPen(QPen(teal, 1.6));
-      p.drawRect(QRectF(4, 4, 16, 16));
-      p.drawLine(QPointF(9.3, 4), QPointF(9.3, 20));
-      p.drawLine(QPointF(14.6, 4), QPointF(14.6, 20));
-      p.drawLine(QPointF(4, 9.3), QPointF(20, 9.3));
-      p.drawLine(QPointF(4, 14.6), QPointF(20, 14.6));
-      break;
-    case IconId::Ortho:
-      p.setBrush(fill_subtle);
-      p.setPen(QPen(blue, 1.6));
-      p.drawRect(QRectF(5, 5, 14, 14));
-      p.drawLine(QPointF(5, 12), QPointF(19, 12));
-      p.drawLine(QPointF(12, 5), QPointF(12, 19));
-      break;
-    case IconId::ClipPlane: {
-      // Shaded lower volume + dashed clipped-away top + protruding teal/amber section slice
-      p.setPen(QPen(QColor(148, 163, 184), 1.15, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{12, 3.2}, {19.5, 7.4}, {12, 11.6}, {4.5, 7.4}}));
-      p.drawLine(QPointF(4.5, 7.4), QPointF(4.5, 11.6)); p.drawLine(QPointF(19.5, 7.4), QPointF(19.5, 11.6));
-      p.setPen(QPen(QColor(30, 64, 175), 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.setBrush(QColor(147, 197, 253)); p.drawPolygon(QPolygonF({{4.5, 11.6}, {12, 15.8}, {12, 20.6}, {4.5, 16.4}}));
-      p.setBrush(QColor(96, 165, 250)); p.drawPolygon(QPolygonF({{19.5, 11.6}, {12, 15.8}, {12, 20.6}, {19.5, 16.4}}));
-      p.setBrush(QColor(254, 243, 199)); p.setPen(QPen(orange, 1.45, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{12, 7.4}, {19.5, 11.6}, {12, 15.8}, {4.5, 11.6}}));
-      p.setPen(QPen(orange, 1.05, Qt::SolidLine, Qt::RoundCap));
-      p.drawLine(QPointF(7.5, 10.2), QPointF(9.6, 14.1));
-      p.drawLine(QPointF(10.5, 8.7), QPointF(13.5, 14.5));
-      p.drawLine(QPointF(14.4, 9.1), QPointF(16.5, 13.0));
-      p.setBrush(Qt::NoBrush); p.setPen(QPen(teal, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{12, 6.2}, {21.5, 11.6}, {12, 17.0}, {2.5, 11.6}}));
-      break;
-    }
-    case IconId::EyeOn:
-      p.setPen(QPen(teal, 1.7));
-      p.drawEllipse(QPointF(12, 12), 8, 5);
-      p.setBrush(blue);
-      p.drawEllipse(QPointF(12, 12), 2.3, 2.3);
-      break;
-    case IconId::EyeOff:
-      p.setPen(QPen(red, 1.7));
-      p.drawEllipse(QPointF(12, 12), 8, 5);
-      p.drawLine(QPointF(4, 20), QPointF(20, 4));
-      break;
-    case IconId::ThemeToggle:
-      p.setBrush(QColor(99, 102, 241));
-      p.setPen(QPen(QColor(67, 56, 202), 1.4));
-      p.drawEllipse(QPointF(12, 12), 7.8, 7.8);
-      p.setBrush(gold);
-      p.setPen(QPen(amber, 1.2));
-      p.drawChord(QRectF(4.2, 4.2, 15.6, 15.6), 90 * 16, 180 * 16);
-      break;
-    case IconId::Cancel:
-      p.setPen(QPen(red, 2.1, Qt::SolidLine, Qt::RoundCap));
-      p.drawLine(QPointF(6, 6), QPointF(18, 18));
-      p.drawLine(QPointF(18, 6), QPointF(6, 18));
-      break;
-    case IconId::Trash:
-      p.setPen(QPen(red, 1.7));
-      p.drawLine(QPointF(5, 7), QPointF(19, 7));
-      p.drawRoundedRect(QRectF(7, 7, 10, 13), 1.5, 1.5);
-      p.drawLine(QPointF(9.5, 4.5), QPointF(14.5, 4.5));
-      break;
-    case IconId::Eraser:
-      p.setBrush(QColor(254, 205, 211));
-      p.setPen(QPen(red, 1.6));
-      p.drawPolygon(QPolygonF({{5, 16}, {13, 6}, {19, 11}, {11, 20}, {5, 19}}));
-      p.drawLine(QPointF(11, 20), QPointF(20, 20));
-      break;
-    case IconId::FemBlocks:
-      // Isometric 3D volumetric block with 3 shaded faces and element subdivisions
-      p.setPen(QPen(QColor(30, 64, 175), 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.setBrush(QColor(147, 197, 253));
-      p.drawPolygon(QPolygonF({{12, 3.0}, {20.5, 7.5}, {12, 12.0}, {3.5, 7.5}}));
-      p.setBrush(QColor(96, 165, 250));
-      p.drawPolygon(QPolygonF({{3.5, 7.5}, {12, 12.0}, {12, 21.0}, {3.5, 16.5}}));
-      p.setBrush(blue);
-      p.drawPolygon(QPolygonF({{20.5, 7.5}, {12, 12.0}, {12, 21.0}, {20.5, 16.5}}));
-      p.setPen(QPen(QColor(219, 234, 254), 1.1));
-      p.drawLine(QPointF(7.75, 5.25), QPointF(16.25, 9.75));
-      p.drawLine(QPointF(16.25, 5.25), QPointF(7.75, 9.75));
-      p.drawLine(QPointF(3.5, 12.0), QPointF(12, 16.5));
-      p.drawLine(QPointF(12, 16.5), QPointF(20.5, 12.0));
-      break;
-    case IconId::FemBC:
-      // Engineering fixed support wall (with hatch ticks) + applied load arrows
-      p.setPen(QPen(QColor(71, 85, 105), 2.0, Qt::SolidLine, Qt::RoundCap));
-      p.drawLine(QPointF(7.5, 3.5), QPointF(7.5, 20.5));
-      p.setPen(QPen(QColor(100, 116, 139), 1.4, Qt::SolidLine, Qt::RoundCap));
-      for (double y : {6.5, 10.5, 14.5, 18.5}) {
-        p.drawLine(QPointF(7.5, y), QPointF(3.5, y + 2.5));
-      }
-      p.setPen(QPen(orange, 1.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      for (double y : {8.0, 16.0}) {
-        p.drawLine(QPointF(20.5, y), QPointF(9.5, y));
-        p.drawPolyline(QPolygonF({{13.0, y - 2.8}, {9.5, y}, {13.0, y + 2.8}}));
-      }
-      break;
-    case IconId::FemMaterials:
-      // Stacked 3-layer isometric material strata (metal / ceramic / base)
-      p.setPen(QPen(QColor(21, 128, 61), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.setBrush(QColor(134, 239, 172));
-      p.drawPolygon(QPolygonF({{12, 11.5}, {20.5, 15.5}, {12, 19.5}, {3.5, 15.5}}));
-      p.setPen(QPen(QColor(180, 83, 9), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.setBrush(QColor(253, 224, 71));
-      p.drawPolygon(QPolygonF({{12, 8.0}, {20.5, 12.0}, {12, 16.0}, {3.5, 12.0}}));
-      p.setPen(QPen(QColor(30, 64, 175), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.setBrush(QColor(147, 197, 253));
-      p.drawPolygon(QPolygonF({{12, 4.5}, {20.5, 8.5}, {12, 12.5}, {3.5, 8.5}}));
-      break;
-    case IconId::FemSideSets:
-      // 3D cube with the front-right SIDE face highlighted in bright orange
-      p.setPen(QPen(QColor(100, 116, 139), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.setBrush(QColor(226, 232, 240));
-      p.drawPolygon(QPolygonF({{12, 3.0}, {20.5, 7.5}, {12, 12.0}, {3.5, 7.5}}));
-      p.drawPolygon(QPolygonF({{3.5, 7.5}, {12, 12.0}, {12, 21.0}, {3.5, 16.5}}));
-      p.setBrush(orange);
-      p.setPen(QPen(QColor(194, 65, 12), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{20.5, 7.5}, {12, 12.0}, {12, 21.0}, {20.5, 16.5}}));
-      break;
-    case IconId::FemNodeSets:
-      // Mesh cell wireframe with 4 bold highlighted corner vertex NODES
-      p.setPen(QPen(QColor(100, 116, 139), 1.4));
-      p.drawRect(QRectF(5.5, 5.5, 13.0, 13.0));
-      p.drawLine(QPointF(5.5, 18.5), QPointF(18.5, 5.5));
-      p.setPen(QPen(QColor(15, 118, 110), 1.3));
-      p.setBrush(orange);
-      for (QPointF pt : {QPointF(5.5, 5.5), QPointF(18.5, 5.5), QPointF(5.5, 18.5), QPointF(18.5, 18.5)}) {
-        p.drawEllipse(pt, 2.8, 2.8);
-      }
-      break;
-    case IconId::FemSizing:
-      // Graded mesh (fine cells on left -> coarse cell on right) showing mesh size transition
-      p.setBrush(QColor(224, 242, 254));
-      p.setPen(QPen(blue, 1.4));
-      p.drawRect(QRectF(3.5, 4.0, 17.0, 16.0));
-      p.drawLine(QPointF(12.0, 4.0), QPointF(12.0, 20.0));
-      p.setPen(QPen(teal, 1.3));
-      p.drawLine(QPointF(7.75, 4.0), QPointF(7.75, 20.0));
-      p.drawLine(QPointF(3.5, 8.0), QPointF(12.0, 8.0));
-      p.drawLine(QPointF(3.5, 12.0), QPointF(20.5, 12.0));
-      p.drawLine(QPointF(3.5, 16.0), QPointF(12.0, 16.0));
-      break;
-    case IconId::FemSurface:
-      // Single shaded 3D surface patch with diagonal triangulation edge
-      p.setBrush(QColor(254, 215, 170));
-      p.setPen(QPen(orange, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{4.0, 7.0}, {16.5, 4.0}, {20.0, 17.0}, {7.5, 20.0}}));
-      p.drawLine(QPointF(4.0, 7.0), QPointF(20.0, 17.0));
-      break;
-    case IconId::MouseCursor:
-      p.setBrush(white);
-      p.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{6, 3.5}, {6, 18.5}, {10.2, 14.5}, {13.6, 20.5}, {16.2, 19.2}, {12.8, 13.2}, {18, 12.8}}));
-      break;
-    case IconId::PaintBrush:
-      p.setPen(QPen(teal, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.setBrush(QColor(153, 246, 228));
-      p.drawEllipse(QPointF(10.0, 14.0), 5.5, 5.5);
-      p.drawLine(QPointF(14.0, 10.0), QPointF(20.0, 4.0));
-      break;
-    case IconId::Lasso:
-      p.setPen(QPen(violet, 1.7, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawPolygon(QPolygonF({{5.0, 9.0}, {13.0, 4.0}, {19.5, 11.0}, {15.0, 19.0}, {6.0, 17.0}}));
-      p.setPen(QPen(violet, 1.6));
-      p.setBrush(violet);
-      p.drawEllipse(QPointF(6.0, 17.0), 2.0, 2.0);
-      break;
-    case IconId::ZoneBox:
-      p.setPen(QPen(sky, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.setBrush(fill_subtle);
-      p.drawEllipse(QPointF(12.0, 12.0), 7.5, 7.5);
-      p.drawLine(QPointF(12.0, 4.5), QPointF(12.0, 19.5));
-      p.drawLine(QPointF(4.5, 12.0), QPointF(19.5, 12.0));
-      break;
-    case IconId::Undo: {
-      p.setPen(QPen(color, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      QPainterPath path; path.moveTo(5.5, 9.0); path.lineTo(13.5, 9.0);
-      path.quadTo(19.0, 9.0, 19.0, 13.8); path.quadTo(19.0, 18.5, 13.5, 18.5); path.lineTo(9.0, 18.5);
-      p.drawPath(path);
-      p.drawPolyline(QPolygonF({{9.2, 5.2}, {5.0, 9.0}, {9.2, 12.8}}));
-      break;
-    }
-    case IconId::Redo: {
-      p.setPen(QPen(color, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      QPainterPath path; path.moveTo(18.5, 9.0); path.lineTo(10.5, 9.0);
-      path.quadTo(5.0, 9.0, 5.0, 13.8); path.quadTo(5.0, 18.5, 10.5, 18.5); path.lineTo(15.0, 18.5);
-      p.drawPath(path);
-      p.drawPolyline(QPolygonF({{14.8, 5.2}, {19.0, 9.0}, {14.8, 12.8}}));
-      break;
-    }
-  }
-
-  QIcon out(pm);
+  QIcon out;
+  out.addPixmap(render_icon_pixmap(id, color, size, 1.0, false), QIcon::Normal);
+  out.addPixmap(render_icon_pixmap(id, color, size, 2.0, false), QIcon::Normal);
+  out.addPixmap(render_icon_pixmap(id, color, size, 1.0, true), QIcon::Disabled);
+  out.addPixmap(render_icon_pixmap(id, color, size, 2.0, true), QIcon::Disabled);
   cache.insert(key, out);
   return out;
 }

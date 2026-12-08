@@ -214,7 +214,7 @@ void MainWindow::setup_docks() {
   lay->addWidget(step_cards_[0]);
 
   // 2. Heal
-  step_cards_[1] = new CollapsibleCard("2.", "Heal Geometry", true, panel);
+  step_cards_[1] = new CollapsibleCard("2.", "Heal Geometry", false, panel);
   auto* heal_form = new QFormLayout();
   heal_tol_ = new QDoubleSpinBox(step_cards_[1]);
   heal_tol_->setDecimals(8); heal_tol_->setRange(1e-9, 1.0); heal_tol_->setValue(settings_.heal_tol);
@@ -494,7 +494,7 @@ void MainWindow::setup_docks() {
   setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
   setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
   resizeDocks({tree_dock_, pipe_dock_}, {305, 295}, Qt::Horizontal);
-  resizeDocks({cmd_dock_}, {260}, Qt::Vertical);
+  resizeDocks({cmd_dock_}, {305}, Qt::Vertical);
 }
 
 }  // namespace meshx::gui

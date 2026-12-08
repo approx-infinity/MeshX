@@ -28,6 +28,8 @@ class PropertiesPanel : public QWidget {
   Q_OBJECT
  public:
   explicit PropertiesPanel(QWidget* parent = nullptr);
+  QSize sizeHint() const override { return QSize(270, 305); }
+  QSize minimumSizeHint() const override { return QSize(215, 140); }
 
   void set_workbench(WorkbenchMode mode);
   WorkbenchMode workbench() const { return mode_; }

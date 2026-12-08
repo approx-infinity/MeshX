@@ -38,6 +38,22 @@ Single-command conversion from CAD/mesh/Python script to verified DAGMC ``.h5m``
      [--tet-h5m out_tet.h5m] \
      [--report out.json]
 
+``meshx fem-convert``
+^^^^^^^^^^^^^^^^^^^^^
+
+Single-command CAD-to-Exodus II (``.exo``) finite-element conversion with optional ``TET4``/``TET10`` selection, Jacobian auto-refinement, and companion ``.msh`` / ``.vtu`` outputs:
+
+.. code-block:: bash
+
+   meshx fem-convert <in-cad> <out.exo> \
+     [--order 1|2] \
+     [--min-size s] [--max-size s] \
+     [--min-jacobian 0.1] \
+     [--auto-refine] [--refine-iters N] \
+     [--material glob=mat] \
+     [--msh out.msh] [--vtu out.vtu] \
+     [--threads N] [--report out.json]
+
 ``meshx run``
 ^^^^^^^^^^^^^
 
@@ -47,8 +63,7 @@ Execute a declarative YAML or JSON recipe:
 
    meshx run <recipe.yaml>
 
-For ``fem-convert``, ``--threads N`` sets the Gmsh meshing thread count as well.
-Both commands default to 2 threads; values from 1 to 64 are supported.
+For both ``convert`` and ``fem-convert``, ``--threads N`` sets the Gmsh meshing thread count (default 2, range 1–64).
 
 ``meshx verify``
 ^^^^^^^^^^^^^^^^
@@ -79,6 +94,9 @@ Recipe Reference
    * - Key
      - Default
      - Description
+   * - ``workbench``
+     - ``dagmc``
+     - Pipeline mode: ``dagmc`` or ``fem``
    * - ``units``
      - ``cm``
      - Target working unit (``cm``, ``mm``, ``m``)
@@ -96,7 +114,7 @@ Recipe Reference
      - Overlap policy: ``error``, ``ignore``, ``priority``, or ``split``
    * - ``material``
      - —
-     - Glob rule ``pattern=material`` (repeatable)
+     - Repeatable ``material: pattern=material`` line
    * - ``graveyard``
      - ``false``
      - Add outer vacuum graveyard bounding shell
@@ -106,24 +124,33 @@ Recipe Reference
    * - ``deflection`` / ``angular_deg``
      - ``0.0`` / ``15.0``
      - Chordal deflection (``0.0`` = auto thin-wall) and angular limit
+   * - ``min_size`` / ``max_size``
+     - ``0.0`` / ``0.0``
+     - Explicit minimum / maximum Gmsh element sizes
    * - ``mesher``
      - ``occt``
      - ``occt`` (shared-edge) or ``gmsh``
+   * - ``element_order``
+     - ``1``
+     - FEM tetrahedral order: ``1`` (``TET4``) or ``2`` (``TET10``)
+   * - ``auto_refine`` / ``refine_iters`` / ``min_jacobian``
+     - ``false`` / ``4`` / ``0.15``
+     - Iterative FEM quality refinement options
    * - ``gmsh_algorithm_2d`` / ``gmsh_algorithm_3d``
      - ``5`` / ``10``
      - Gmsh 2D/3D meshing algorithms
    * - ``gmsh_threads``
      - ``2``
      - Gmsh meshing thread count (1–64); higher counts can use more memory
-   * - ``volume_tets``
+   * - ``volume_mesh``
      - ``false``
      - Also generate conformal 3D tetrahedra (forces Gmsh)
    * - ``ray_samples``
      - ``1000``
      - Number of BVH ray-parity samples per volume
-   * - ``output``
+   * - ``output`` / ``output_exo``
      - required
-     - Output DAGMC ``.h5m`` path
-   * - ``output_vtk`` / ``output_msh`` / ``output_tet_h5m`` / ``output_report``
+     - Output DAGMC ``.h5m`` (``output``) or Exodus II ``.exo`` (``output_exo``)
+   * - ``output_vtk`` / ``output_vtu`` / ``output_msh`` / ``output_tet_h5m`` / ``output_report``
      - optional
-     - Companion visualization, mesh, volumetric H5M, and JSON outputs
+     - Companion visualization, VTU, Gmsh, volumetric H5M, and JSON outputs

@@ -6,25 +6,11 @@
 #include <string>
 #include <vector>
 
-#include "meshx/api/project.hpp"
-
-struct meshx_project {
-  meshx::api::Project proj;
-  std::string last_error;
-
-  explicit meshx_project(meshx::LengthUnit u) : proj(u) {}
-};
+#include "meshx/api/c_api_internal.hpp"
 
 namespace {
 
-int record_status(meshx_project* p, const meshx::Status& st) {
-  if (st.is_ok()) {
-    p->last_error.clear();
-    return 0;
-  }
-  p->last_error = st.error().message;
-  return 1;
-}
+using meshx::c_api_detail::record_status;
 
 void copy_str(const std::string& src, char* dst, size_t cap) {
   if (!dst || cap == 0) return;

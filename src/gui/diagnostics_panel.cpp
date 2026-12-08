@@ -7,6 +7,7 @@
 #include <QHeaderView>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSet>
 #include <QSplitter>
 #include <QStyle>
 #include <QTextStream>
@@ -45,6 +46,25 @@ QLabel* make_kpi_card(const QString& title, QWidget* parent, QHBoxLayout* row) {
 
 QString suggested_fix_for_code(const QString& code, std::uint32_t entity_id, QString& out_cmd) {
   const QString low = code.toLower();
+  if (low == "poor_tet_quality" || low == "inverted_tets" || low == "cad_mesh_volume_error") {
+    out_cmd = entity_id ? QString("fem_local_refine %1").arg(entity_id) : QString("fem_refine");
+    if (!entity_id) return "Global Auto-Refine";
+    return (low == "cad_mesh_volume_error") ? "Refine Block" : "Auto-Refine Block";
+  }
+  if (low == "missing_volume_tets" || low == "invalid_tet_node" ||
+      low == "invalid_tet10_node" || low == "boundary_nonconformal" || low == "empty_mesh") {
+    out_cmd = "fem_mesh";
+    return "Remesh 3D FEM";
+  }
+  if (low == "thin_shell_aspect_ratio") {
+    out_cmd.clear();
+    return "Info Only";
+  }
+  if (low == "unset_block_id" || low == "duplicate_block_id" || low == "missing_sidesets" ||
+      low == "empty_sideset" || low == "empty_nodeset" || low == "invalid_nodeset_node") {
+    out_cmd = "fem_verify";
+    return "Re-audit FEM";
+  }
   if (low.contains("mat") || low.contains("unassigned")) {
     out_cmd = entity_id ? QString("material id %1 steel").arg(entity_id) : QString("material * steel");
     return "Assign default material";
@@ -76,6 +96,15 @@ DiagnosticsPanel::DiagnosticsPanel(QWidget* parent) : QWidget(parent) {
   search_edit_->setPlaceholderText("Filter problems by code, entity, or message...");
   filter_bar->addWidget(sev_filter_);
   filter_bar->addWidget(search_edit_, 1);
+  fix_all_btn_ = new QPushButton("Fix All", this);
+  fix_all_btn_->setProperty("primary", true);
+  fix_all_btn_->setEnabled(false);
+  fix_all_btn_->setToolTip("Batch-fix all actionable problems in one pass (skips info-only notices)");
+  connect(fix_all_btn_, &QPushButton::clicked, this, [this] {
+    const QStringList cmds = collect_fix_all_commands();
+    if (!cmds.isEmpty()) emit fix_all_requested(cmds);
+  });
+  filter_bar->addWidget(fix_all_btn_);
   lay->addLayout(filter_bar);
 
   connect(sev_filter_, &QComboBox::currentIndexChanged, this, [this](int) { rebuild_table(); });
@@ -112,7 +141,57 @@ void DiagnosticsPanel::set_issues(const std::vector<api::IssueSummary>& issues) 
   rebuild_table();
 }
 
+QStringList DiagnosticsPanel::collect_fix_all_commands() const {
+  bool need_heal = false, need_imprint_prio = false, need_imprint = false;
+  bool need_fem_mesh = false, need_fem_refine_all = false, need_fem_verify = false;
+  QStringList mat_cmds, fem_vol_ids;
+  QSet<QString> seen_mats;
+  QSet<std::uint32_t> seen_vols;
+  for (const auto& iss : issues_) {
+    QString cmd;
+    suggested_fix_for_code(QString::fromStdString(iss.code), iss.entity_id, cmd);
+    if (cmd.isEmpty()) continue;
+    if (cmd == "heal") need_heal = true;
+    else if (cmd == "imprint 0 priority") need_imprint_prio = true;
+    else if (cmd == "imprint") need_imprint = true;
+    else if (cmd == "fem_mesh") need_fem_mesh = true;
+    else if (cmd == "fem_refine") need_fem_refine_all = true;
+    else if (cmd == "fem_verify") need_fem_verify = true;
+    else if (cmd.startsWith("fem_local_refine ") && iss.entity_id != 0) {
+      if (!seen_vols.contains(iss.entity_id)) {
+        seen_vols.insert(iss.entity_id);
+        fem_vol_ids.append(QString::number(iss.entity_id));
+      }
+    } else if (!seen_mats.contains(cmd)) {
+      seen_mats.insert(cmd);
+      mat_cmds.append(cmd);
+    }
+  }
+  QStringList out;
+  if (need_heal) out.append("heal");
+  if (need_imprint_prio) out.append("imprint 0 priority");
+  else if (need_imprint) out.append("imprint");
+  out.append(mat_cmds);
+  if (need_fem_mesh) out.append("fem_mesh");
+  if (need_fem_refine_all) out.append("fem_refine");
+  else if (!fem_vol_ids.isEmpty()) out.append("fem_local_refine " + fem_vol_ids.join(' '));
+  if (need_fem_verify && !need_fem_mesh && !need_fem_refine_all && fem_vol_ids.isEmpty()) {
+    out.append("fem_verify");
+  }
+  return out;
+}
+
 void DiagnosticsPanel::rebuild_table() {
+  if (fix_all_btn_) {
+    int actionable = 0;
+    for (const auto& iss : issues_) {
+      QString cmd;
+      suggested_fix_for_code(QString::fromStdString(iss.code), iss.entity_id, cmd);
+      if (!cmd.isEmpty()) ++actionable;
+    }
+    fix_all_btn_->setEnabled(actionable > 0);
+    fix_all_btn_->setText(actionable > 0 ? QString("Fix All (%1)").arg(actionable) : QString("Fix All"));
+  }
   const int sev_idx = sev_filter_ ? sev_filter_->currentIndex() : 0;
   const QString q = search_edit_ ? search_edit_->text().trimmed() : QString();
   const Tokens& tok = active_tokens();
@@ -134,7 +213,10 @@ void DiagnosticsPanel::rebuild_table() {
 
     const int row = table_->rowCount();
     table_->insertRow(row);
-    auto* sev_item = new QTableWidgetItem(sev == "ERROR" ? "✕ ERROR" : "⚠ WARN");
+    const QString sev_lbl = (sev == "ERROR")
+                                ? QString("✕ ERROR")
+                                : (sev.startsWith("WARN") ? QString("⚠ WARN") : QString("ℹ INFO"));
+    auto* sev_item = new QTableWidgetItem(sev_lbl);
     sev_item->setData(Qt::UserRole, i);
     if (sev == "ERROR") sev_item->setForeground(QColor(tok.status_error));
     else if (sev.startsWith("WARN")) sev_item->setForeground(QColor(tok.status_warn));
@@ -152,8 +234,12 @@ void DiagnosticsPanel::rebuild_table() {
     QString fix_cmd;
     const QString fix_lbl = suggested_fix_for_code(code, iss.entity_id, fix_cmd);
     auto* fix_btn = new QPushButton(fix_lbl, table_);
-    connect(fix_btn, &QPushButton::clicked, this,
-            [this, fix_cmd] { emit fix_action_requested(fix_cmd); });
+    if (fix_cmd.isEmpty()) {
+      fix_btn->setEnabled(false);
+    } else {
+      connect(fix_btn, &QPushButton::clicked, this,
+              [this, fix_cmd] { emit fix_action_requested(fix_cmd); });
+    }
     table_->setCellWidget(row, 5, fix_btn);
   }
 }
