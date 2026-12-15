@@ -21,7 +21,7 @@ void MainWindow::setup_docks() {
   // Left Dock: Clean EXPLORER (Volumes | Materials & BCs)
   tree_dock_ = new QDockWidget("EXPLORER", this);
   tree_dock_->setObjectName("ModelTreeDock");
-  tree_dock_->setMinimumWidth(260);
+  tree_dock_->setMinimumWidth(200);
   tree_dock_->setTitleBarWidget(new DockTitleBar("EXPLORER", tree_dock_));
   explorer_tabs_ = new QTabWidget(tree_dock_);
   auto* tree_panel = new QWidget(explorer_tabs_);

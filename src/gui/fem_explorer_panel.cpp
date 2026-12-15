@@ -265,7 +265,7 @@ void FemExplorerPanel::refresh(const ProjectSnapshot& snap,
     bitem->setCheckState(0, chk);
     bitem->setExpanded(exp_blks.count(v.id) != 0);
     for (const api::SurfaceSummary* sp : surfs) {
-      add_node(bitem, NodeKind::Surface, sp->id, QString("Surface %1").arg(sp->id),
+      add_node(bitem, NodeKind::Surface, sp->id, QString("Surface_%1").arg(sp->id),
                QString::number(sp->id), ic_sf);
     }
 
@@ -283,7 +283,7 @@ void FemExplorerPanel::refresh(const ProjectSnapshot& snap,
     const QString sname = QString::fromStdString(ss.name.empty() ? ("SideSet " + std::to_string(ss.id)) : ss.name);
     auto* sitem = add_node(sidesets_root_, NodeKind::Sideset, ss.id, sname, QString::number(ss.id), ic_ss);
     for (std::uint32_t sid : ss.surface_ids) {
-      add_node(sitem, NodeKind::Surface, sid, QString("Surface %1").arg(sid), QString::number(sid), ic_sf);
+      add_node(sitem, NodeKind::Surface, sid, QString("Surface_%1").arg(sid), QString::number(sid), ic_sf);
     }
   }
 
@@ -292,7 +292,7 @@ void FemExplorerPanel::refresh(const ProjectSnapshot& snap,
     const QString nname = QString::fromStdString(ns.name.empty() ? ("NodeSet " + std::to_string(ns.id)) : ns.name);
     auto* nitem = add_node(nodesets_root_, NodeKind::Nodeset, ns.id, nname, QString::number(ns.id), ic_ns);
     for (std::uint32_t sid : ns.surface_ids) {
-      add_node(nitem, NodeKind::Surface, sid, QString("Surface %1").arg(sid), QString::number(sid), ic_sf);
+      add_node(nitem, NodeKind::Surface, sid, QString("Surface_%1").arg(sid), QString::number(sid), ic_sf);
     }
   }
 
@@ -454,7 +454,7 @@ void FemExplorerPanel::show_context_menu(const QPoint& pos) {
   QMenu menu(this);
   if (it && it->data(0, kKindRole).toInt() == static_cast<int>(NodeKind::Surface)) {
     const std::uint32_t sid = it->data(0, kIdRole).toUInt();
-    menu.addAction(QString("Select Surface #%1 in Viewport").arg(sid), this,
+    menu.addAction(QString("Select Surface_%1 in Viewport").arg(sid), this,
                    [this, sid] { emit surface_selected(sid); });
     menu.addAction("Create Sideset from Surface...", this, [this, sid] {
       emit surface_selected(sid);

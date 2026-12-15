@@ -33,7 +33,7 @@ bool is_supported_cad_extension(const QString& path) {
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   setWindowTitle("MeshX[*]");
   resize(1600, 900);
-  setMinimumSize(1100, 700);
+  setMinimumSize(720, 520);
   setAcceptDrops(true);
 
   viewport_ = new ViewportWidget(this);
@@ -435,7 +435,7 @@ void MainWindow::update_status_badges() {
   }
   if (sel_lbl_) {
     const auto& s = app_state_.selection();
-    if (!s.surfaces.empty()) sel_lbl_->setText(QString("  Sel: Surface #%1  ").arg(*s.surfaces.begin()));
+    if (!s.surfaces.empty()) sel_lbl_->setText(QString("  Sel: Surface_%1  ").arg(*s.surfaces.begin()));
     else if (!s.edges.empty()) sel_lbl_->setText(QString("  Sel: Edge #%1  ").arg(*s.edges.begin()));
     else sel_lbl_->setText(QString("  Sel: %1 vol(s)  ").arg(s.volumes.size()));
   }

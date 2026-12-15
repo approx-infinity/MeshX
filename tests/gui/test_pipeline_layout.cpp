@@ -6,6 +6,8 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QStatusBar>
+#include <QToolBar>
 
 #include <cstdlib>
 #include <filesystem>
@@ -131,6 +133,31 @@ void test_dagmc_and_fem_pipeline_default_width() {
           win.fem_pipeline()->local_target_mode_combo()->setCurrentIndex(0);
         }
       });
+
+  // 3. Split / half-screen tiled window layout (e.g. 920x860 and 800x640)
+  for (const QSize sz : {QSize(920, 860), QSize(800, 640)}) {
+    win.set_workbench(WorkbenchMode::Dagmc);
+    for (int j = 0; j < 7; ++j) win.dagmc_step_cards()[j]->set_expanded(j == 0);
+    win.resize(sz);
+    (void)win.grab();
+    QApplication::processEvents();
+    (void)win.grab();
+    QApplication::processEvents();
+    if (win.width() > sz.width() || win.height() > sz.height()) {
+      std::cerr << "Split window refused size " << sz.width() << "x" << sz.height()
+                << ": got " << win.width() << "x" << win.height()
+                << " min=" << win.minimumSize().width() << "x" << win.minimumSize().height()
+                << " hint=" << win.minimumSizeHint().width() << "x" << win.minimumSizeHint().height()
+                << "\n";
+      PIPE_REQUIRE(false);
+    }
+    PIPE_REQUIRE(win.explorer_dock()->x() >= 0);
+    PIPE_REQUIRE(win.pipeline_dock()->x() + win.pipeline_dock()->width() <= win.width());
+    PIPE_REQUIRE(win.viewport()->width() >= 200);
+    PIPE_REQUIRE(win.main_toolbar()->width() <= win.width());
+    PIPE_REQUIRE(win.statusBar()->width() <= win.width());
+    check_card_fits_viewport(win.dagmc_step_cards()[0], dagmc_scroll, "Split-DAGMC", 0);
+  }
 
   fs::remove_all(cfg);
 }

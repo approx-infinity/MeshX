@@ -89,9 +89,10 @@ void MainWindow::setup_menus_and_toolbar() {
   main_toolbar_ = tb;
   tb->setObjectName("MainToolBar");
   tb->setMovable(false); tb->setFloatable(false); tb->setContentsMargins(0, 0, 0, 0);
+  tb->setMinimumWidth(0); tb->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
   if (tb->layout()) tb->layout()->setContentsMargins(2, 2, 2, 2);
   tb->setToolButtonStyle(Qt::ToolButtonIconOnly);
-  tb->setIconSize(QSize(26, 26));
+  tb->setIconSize(QSize(22, 22));
 
   tb->addAction(act_import_);
   tb->addAction(act_open_proj_);
@@ -117,7 +118,7 @@ void MainWindow::setup_menus_and_toolbar() {
     auto* b = new QToolButton(tb);
     b->setAccessibleName(name);
     b->setToolTip(tip);
-    b->setIconSize(QSize(26, 26));
+    b->setIconSize(QSize(22, 22));
     b->setToolButtonStyle(Qt::ToolButtonIconOnly);
     b->setPopupMode(QToolButton::InstantPopup);
     tb->addWidget(b);
@@ -213,7 +214,7 @@ void MainWindow::setup_menus_and_toolbar() {
     b->setAccessibleName(text);
     b->setToolTip(tip);
     b->setCheckable(true);
-    b->setIconSize(QSize(26, 26));
+    b->setIconSize(QSize(22, 22));
     b->setToolButtonStyle(Qt::ToolButtonIconOnly);
     pick_group_->addButton(b, id);
     tb->addWidget(b);
@@ -222,7 +223,7 @@ void MainWindow::setup_menus_and_toolbar() {
   btn_pick_mouse_ = new QToolButton(tb);
   btn_pick_mouse_->setAccessibleName("MouseMode");
   btn_pick_mouse_->setToolTip("Normal Mouse Mode — Rotate / Pan / Exit Selection (Esc)");
-  btn_pick_mouse_->setIconSize(QSize(26, 26));
+  btn_pick_mouse_->setIconSize(QSize(22, 22));
   btn_pick_mouse_->setToolButtonStyle(Qt::ToolButtonIconOnly);
   tb->addWidget(btn_pick_mouse_);
   connect(btn_pick_mouse_, &QToolButton::clicked, this, [this] {

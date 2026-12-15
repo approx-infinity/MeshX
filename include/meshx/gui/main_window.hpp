@@ -77,7 +77,9 @@ class MainWindow : public QMainWindow {
   QComboBox* workbench_switcher() const { return workbench_combo_; }
   QStackedWidget* explorer_stack() const { return explorer_stack_; }
   QStackedWidget* pipeline_stack() const { return pipeline_stack_; }
+  QDockWidget* explorer_dock() const { return tree_dock_; }
   QDockWidget* pipeline_dock() const { return pipe_dock_; }
+  QToolBar* main_toolbar() const { return main_toolbar_; }
   const std::array<CollapsibleCard*, 7>& dagmc_step_cards() const { return step_cards_; }
   FemExplorerPanel* fem_explorer() const { return fem_explorer_; }
   FemPipelinePanel* fem_pipeline() const { return fem_pipeline_; }
@@ -120,6 +122,7 @@ class MainWindow : public QMainWindow {
 
  protected:
   void closeEvent(QCloseEvent* event) override;
+  void resizeEvent(QResizeEvent* event) override;
   void dragEnterEvent(QDragEnterEvent* event) override;
   void dropEvent(QDropEvent* event) override;
 

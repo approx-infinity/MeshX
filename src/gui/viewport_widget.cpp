@@ -22,7 +22,7 @@
 namespace meshx::gui {
 
 ViewportWidget::ViewportWidget(QWidget* parent) : QOpenGLWidget(parent) {
-  setMinimumSize(260, 200);
+  setMinimumSize(200, 180);
   setFocusPolicy(Qt::StrongFocus);
   setMouseTracking(true);
   setAutoFillBackground(false);

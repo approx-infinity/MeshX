@@ -222,8 +222,8 @@ QVariant ProjectTreeModel::data(const QModelIndex& idx, int role) const {
   }
   if (role == Qt::DisplayRole || role == Qt::EditRole) {
     if (idx.column() == 0) {
-      return sr.shared ? QString("Surface #%1 (shared)").arg(s.id)
-                       : QString("Surface #%1").arg(s.id);
+      return sr.shared ? QString("Surface_%1 (shared)").arg(s.id)
+                       : QString("Surface_%1").arg(s.id);
     }
     if (idx.column() == 1) return QString::number(s.id);
     if (idx.column() == 2) return s.bc.empty() ? QString("—") : QString::fromStdString(s.bc);

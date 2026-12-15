@@ -229,8 +229,9 @@ void test_pipeline_state_and_500_vol_tree() {
   model.set_snapshot(snap, {2, 4});
   const qint64 refresh_ms = timer.elapsed();
   GUI_REQUIRE(refresh_ms < 100);
-  GUI_REQUIRE(model.rowCount() == 500);
-  GUI_REQUIRE(proxy.rowCount() == 500);
+  GUI_REQUIRE(model.rowCount() == 500 && proxy.rowCount() == 500);
+  GUI_REQUIRE(model.index(0, 0, model.index(0, 0)).data().toString() == "Surface_1" &&
+              model.index(1, 0, model.index(0, 0)).data().toString() == "Surface_2 (shared)");
 
   // Filter pill 1 = Unassigned (every 3rd volume has empty material -> 166 volumes)
   proxy.set_pill_mode(1);

@@ -6,6 +6,7 @@
 #include <QLinearGradient>
 #include <QPainter>
 #include <QProgressBar>
+#include <QResizeEvent>
 #include <QSet>
 #include <QSettings>
 #include <QStatusBar>
@@ -295,6 +296,7 @@ void MainWindow::setup_status_bar() {
   statusBar()->addWidget(console_btn);
 
   cwd_btn_ = new QToolButton(this);
+  cwd_btn_->setMinimumWidth(0);
   cwd_btn_->setAutoRaise(true);
   cwd_btn_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   cwd_btn_->setIconSize(QSize(14, 14));
@@ -309,6 +311,8 @@ void MainWindow::setup_status_bar() {
   status_msg_lbl_ = new QLabel(
       "  Ready — drop a CAD/H5M/VTK/STL file, click Import (Ctrl+I), or type 'help' below", this);
   status_msg_lbl_->setProperty("role", "muted");
+  status_msg_lbl_->setMinimumWidth(0);
+  status_msg_lbl_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   statusBar()->addWidget(status_msg_lbl_, 1);
 
   coords_lbl_ = new QLabel("  XYZ: (—, —, —)  ", this);
@@ -360,6 +364,18 @@ void MainWindow::on_change_working_dir() {
   update_cwd_indicator();
   if (command_dock_) command_dock_->log_info("Working directory: " + QDir::currentPath());
   show_status_text("Working directory: " + QDir::currentPath());
+}
+
+void MainWindow::resizeEvent(QResizeEvent* event) {
+  QMainWindow::resizeEvent(event);
+  if (!event || !tree_dock_ || !pipe_dock_) return;
+  const int w = event->size().width();
+  if (w < 1160 && tree_dock_->isVisible() && !tree_dock_->isFloating() &&
+      pipe_dock_->isVisible() && !pipe_dock_->isFloating()) {
+    const int pipe_w = std::clamp(w * 30 / 100, 285, 295);
+    const int tree_w = std::clamp(w * 26 / 100, 200, 305);
+    resizeDocks({tree_dock_, pipe_dock_}, {tree_w, pipe_w}, Qt::Horizontal);
+  }
 }
 
 }  // namespace meshx::gui

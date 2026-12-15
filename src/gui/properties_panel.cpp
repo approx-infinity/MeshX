@@ -376,7 +376,7 @@ void PropertiesPanel::set_surface_selection(
   current_surface_id_ = surf.id;
   current_fwd_vol_ = surf.fwd_vol;
   current_rev_vol_ = surf.rev_vol;
-  title_lbl_->setText(QString("Inspector — Surface #%1").arg(surf.id));
+  title_lbl_->setText(QString("Inspector — Surface_%1").arg(surf.id));
   sf_id_lbl_->setText(QString("#%1").arg(surf.id));
   sf_area_lbl_->setText(QString::number(surf.area, 'g', 6));
   sf_bc_combo_->blockSignals(true);
