@@ -33,8 +33,49 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r docs/requirements.txt \
             paramak openmc-plasma-source openmc-data-downloader \
-            gmsh meshio scipy netcdf4 pyyaml pydagmc pyvista plotly ipykernel
+            gmsh meshio scipy matplotlib netcdf4 pyyaml pydagmc pyvista plotly ipykernel \
+            cython setuptools
+          git clone --depth 1 --branch 5.6.0 https://bitbucket.org/fathomteam/moab.git /tmp/moab-src
+          mkdir -p /tmp/pymoab-build
+          cp -r /tmp/moab-src/pymoab /tmp/pymoab-build/pymoab
+          cat <<'EOF' > /tmp/pymoab-build/setup.py
+          import glob, os
+          import numpy as np
+          from setuptools import setup, Extension
+          from Cython.Build import cythonize
+
+          prefix = os.environ["CONDA_PREFIX"]
+          moab_src = "/tmp/moab-src/src"
+          inc = [f"{prefix}/include", moab_src, f"{moab_src}/moab", np.get_include(), "/tmp/pymoab-build"]
+          exts = [
+              Extension(
+                  f"pymoab.{os.path.splitext(os.path.basename(p))[0]}",
+                  [p],
+                  language="c++",
+                  include_dirs=inc,
+                  library_dirs=[f"{prefix}/lib"],
+                  runtime_library_dirs=[f"{prefix}/lib"],
+                  libraries=["MOAB"],
+                  define_macros=[("NPY_NO_DEPRECATED_API", "NPY_1_7_API_VERSION")],
+              )
+              for p in sorted(glob.glob("/tmp/pymoab-build/pymoab/*.pyx"))
+          ]
+          setup(
+              name="pymoab",
+              version="5.6.0",
+              packages=["pymoab"],
+              ext_modules=cythonize(
+                  exts,
+                  include_path=["/tmp/pymoab-build/pymoab"],
+                  compiler_directives={"language_level": "3"},
+              ),
+          )
+          EOF
+          python -m pip install --no-deps --no-build-isolation /tmp/pymoab-build
+          python -c "import os, pymoab; os.symlink(os.environ['CONDA_PREFIX'], os.path.join(pymoab.__path__[0], 'core'))"
+          rm -rf /tmp/moab-src /tmp/pymoab-build
           python -m pip install --no-deps stellarmesh git+https://github.com/svalinn/parastell.git
+          python -c "from pymoab import core, types; import matplotlib, parastell.parastell; print('ParaStell + PyMOAB OK')"
 
       - name: Build meshx C shared library
         shell: bash -el {0}

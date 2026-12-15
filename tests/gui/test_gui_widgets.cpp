@@ -139,7 +139,7 @@ void test_viewport_scene_and_picking() {
   GUI_REQUIRE(hidden.triangles.empty());
 
   auto grid = build_ground_grid(BBox{{0, 0, 0}, {10, 10, 10}}, false);
-  GUI_REQUIRE(!grid.empty());
+  GUI_REQUIRE(grid.size() == 102 * 2 * 9);
   auto gy = build_graveyard_wireframe(BBox{{0, 0, 0}, {10, 10, 10}}, 0.2, 5.0);
   GUI_REQUIRE(gy.size() == 24 * 2 * 9);
 

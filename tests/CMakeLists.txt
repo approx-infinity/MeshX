@@ -168,4 +168,11 @@ if(MESHX_WITH_GUI)
   set_tests_properties(agent_bridge_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
   )
+
+  add_executable(test_pipeline_layout gui/test_pipeline_layout.cpp)
+  target_link_libraries(test_pipeline_layout PRIVATE meshx_gui_lib meshx_warnings)
+  add_test(NAME pipeline_layout_tests COMMAND test_pipeline_layout)
+  set_tests_properties(pipeline_layout_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+  )
 endif()

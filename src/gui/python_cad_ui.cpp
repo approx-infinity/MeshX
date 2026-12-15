@@ -116,9 +116,9 @@ void MainWindow::run_python_cad_code(const QString& code, const QString& source_
 }
 
 void MainWindow::setup_import_unit_controls(QVBoxLayout* body) {
-  auto* uform = new QFormLayout();
-  uform->setSpacing(4);
+  auto* uform = make_compact_form_layout();
   import_unit_cb_ = new QComboBox(step_cards_[0]);
+  configure_compact_combo(import_unit_cb_);
   import_unit_cb_->addItem("Auto (from file)", "");
   import_unit_cb_->addItem("cm (1:1 — Paramak / ParaStell / DAGMC)", "cm");
   import_unit_cb_->addItem("mm (×0.1 → cm)", "mm");
@@ -131,6 +131,7 @@ void MainWindow::setup_import_unit_controls(QVBoxLayout* body) {
   uform->addRow("Source Unit:", import_unit_cb_);
   import_unit_lbl_ = new QLabel("File unit: — (working: cm)", step_cards_[0]);
   import_unit_lbl_->setProperty("role", "muted");
+  import_unit_lbl_->setWordWrap(true);
   body->addLayout(uform);
   body->addWidget(import_unit_lbl_);
 }

@@ -49,6 +49,7 @@ class FemPipelinePanel : public QWidget {
   QLabel* local_current_elements_label() const { return local_cur_elems_lbl_; }
   QComboBox* local_target_mode_combo() const { return local_mode_cb_; }
   FemLocalRegionWidget* local_region_widget() const { return region_widget_; }
+  const std::array<CollapsibleCard*, 7>& step_cards() const { return cards_; }
   void refresh_icons(const QColor& color);
   void set_gmsh_threads(int threads);
   void set_gmsh_algorithm_2d(int algorithm);

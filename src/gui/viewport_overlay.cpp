@@ -289,24 +289,43 @@ std::vector<float> build_ground_grid(const BBox& bbox, bool dark_theme, int plan
   const Vec3 ctr = bbox.empty() ? Vec3{0, 0, 0} : bbox.center();
   const double diag = bbox.empty() ? 20.0 : std::max(1.0, bbox.diagonal());
   const double half = std::pow(10.0, std::floor(std::log10(diag))) * 2.0;
-  const int steps = 10;
-  const double step = (2.0 * half) / steps;
+  constexpr int kMajorSteps = 10;
+  constexpr int kSubDiv = 5;
+  constexpr int kTotalSteps = kMajorSteps * kSubDiv;
+  const double step = (2.0 * half) / kTotalSteps;
   const Tokens& tok = tokens_for(dark_theme ? ThemeMode::Dark : ThemeMode::Light);
-  for (int i = -steps / 2; i <= steps / 2; ++i) {
-    const Rgb c = (i == 0) ? tok.grid_major : tok.grid_minor;
-    const double off = i * step;
+  auto mix_col = [](const Rgb& a, const Rgb& b, float t) {
+    return Rgb{a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
+  };
+  auto to_rgb = [](const QColor& q) {
+    return Rgb{static_cast<float>(q.redF()), static_cast<float>(q.greenF()), static_cast<float>(q.blueF())};
+  };
+  const Rgb minor_col = mix_col(tok.grid_minor, tok.viewport_bottom, dark_theme ? 0.32f : 0.38f);
+  const Rgb major_col = mix_col(tok.grid_minor, tok.grid_major, 0.55f);
+  const Rgb ax_h = mix_col(tok.grid_major, to_rgb(plane_mode == 2 ? tok.axis_y : tok.axis_x), 0.50f);
+  const Rgb ax_v = mix_col(tok.grid_major, to_rgb((plane_mode == 2 || plane_mode == 3) ? tok.axis_z : tok.axis_y), 0.50f);
+
+  auto emit_pair = [&](double off, const Rgb& ch, const Rgb& cv) {
     if (plane_mode == 2) {
-      append_line_vert(out, {ctr.x, ctr.y - half, ctr.z + off}, c); append_line_vert(out, {ctr.x, ctr.y + half, ctr.z + off}, c);
-      append_line_vert(out, {ctr.x, ctr.y + off, ctr.z - half}, c); append_line_vert(out, {ctr.x, ctr.y + off, ctr.z + half}, c);
+      append_line_vert(out, {ctr.x, ctr.y - half, ctr.z + off}, ch); append_line_vert(out, {ctr.x, ctr.y + half, ctr.z + off}, ch);
+      append_line_vert(out, {ctr.x, ctr.y + off, ctr.z - half}, cv); append_line_vert(out, {ctr.x, ctr.y + off, ctr.z + half}, cv);
     } else if (plane_mode == 3) {
-      append_line_vert(out, {ctr.x - half, ctr.y, ctr.z + off}, c); append_line_vert(out, {ctr.x + half, ctr.y, ctr.z + off}, c);
-      append_line_vert(out, {ctr.x + off, ctr.y, ctr.z - half}, c); append_line_vert(out, {ctr.x + off, ctr.y, ctr.z + half}, c);
+      append_line_vert(out, {ctr.x - half, ctr.y, ctr.z + off}, ch); append_line_vert(out, {ctr.x + half, ctr.y, ctr.z + off}, ch);
+      append_line_vert(out, {ctr.x + off, ctr.y, ctr.z - half}, cv); append_line_vert(out, {ctr.x + off, ctr.y, ctr.z + half}, cv);
     } else {
       const double z = (plane_mode == 1 || bbox.empty()) ? ctr.z : (bbox.lo.z - diag * 0.005);
-      append_line_vert(out, {ctr.x - half, ctr.y + off, z}, c); append_line_vert(out, {ctr.x + half, ctr.y + off, z}, c);
-      append_line_vert(out, {ctr.x + off, ctr.y - half, z}, c); append_line_vert(out, {ctr.x + off, ctr.y + half, z}, c);
+      append_line_vert(out, {ctr.x - half, ctr.y + off, z}, ch); append_line_vert(out, {ctr.x + half, ctr.y + off, z}, ch);
+      append_line_vert(out, {ctr.x + off, ctr.y - half, z}, cv); append_line_vert(out, {ctr.x + off, ctr.y + half, z}, cv);
     }
+  };
+
+  for (int i = -kTotalSteps / 2; i <= kTotalSteps / 2; ++i) {
+    if (i % kSubDiv != 0) emit_pair(i * step, minor_col, minor_col);
   }
+  for (int i = -kTotalSteps / 2; i <= kTotalSteps / 2; ++i) {
+    if (i != 0 && i % kSubDiv == 0) emit_pair(i * step, major_col, major_col);
+  }
+  emit_pair(0.0, ax_h, ax_v);
   return out;
 }
 

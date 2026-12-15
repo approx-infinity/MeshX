@@ -13,6 +13,10 @@
 
 #include <memory>
 
+class QAbstractSpinBox;
+class QComboBox;
+class QFormLayout;
+
 namespace meshx::gui {
 
 // Status chip with icon prefix + label + semantic role (never color-only — GUI-1.4).
@@ -67,5 +71,10 @@ QString save_file_dialog(QWidget* parent, const QString& title, const QString& d
 QString choose_dir_dialog(QWidget* parent, const QString& title);
 void center_compact_dialog(class QDialog& dlg, QWidget* parent, int width, int height);
 std::unique_ptr<QMessageBox> create_unsaved_changes_dialog(QWidget* parent);
+
+// Shared compact form-field sizing helpers for 295px pipeline docks.
+void configure_compact_combo(QComboBox* cb);
+void configure_field_spin(QAbstractSpinBox* sb);
+QFormLayout* make_compact_form_layout();
 
 }  // namespace meshx::gui

@@ -2,16 +2,20 @@
 #include "meshx/gui/ui_components.hpp"
 
 #include <QAbstractButton>
+#include <QAbstractSpinBox>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QPushButton>
 #include <QSettings>
+#include <QSizePolicy>
 #include <QSpacerItem>
 #include <QStyle>
 #include <QTreeView>
@@ -247,6 +251,25 @@ std::unique_ptr<QMessageBox> create_unsaved_changes_dialog(QWidget* parent) {
   }
   box->adjustSize();
   return box;
+}
+
+void configure_compact_combo(QComboBox* cb) {
+  cb->setMinimumWidth(0);
+  cb->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  cb->setMinimumContentsLength(6);
+  cb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+void configure_field_spin(QAbstractSpinBox* sb) {
+  sb->setMinimumWidth(0);
+  sb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+QFormLayout* make_compact_form_layout() {
+  auto* f = new QFormLayout();
+  f->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+  f->setSpacing(4);
+  return f;
 }
 
 }  // namespace meshx::gui

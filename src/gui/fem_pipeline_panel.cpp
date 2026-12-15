@@ -1,37 +1,17 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "meshx/gui/fem_pipeline_panel.hpp"
+#include "meshx/gui/ui_components.hpp"
 
 #include <algorithm>
 #include <set>
 
-#include <QAbstractSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QScrollArea>
-#include <QSizePolicy>
 #include <QVBoxLayout>
 
 namespace meshx::gui {
 namespace {
-
-void configure_compact_combo(QComboBox* cb) {
-  cb->setMinimumWidth(0);
-  cb->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-  cb->setMinimumContentsLength(6);
-  cb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-}
-
-void configure_field_spin(QAbstractSpinBox* sb) {
-  sb->setMinimumWidth(0);
-  sb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-}
-
-QFormLayout* make_form_layout() {
-  auto* f = new QFormLayout();
-  f->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-  f->setSpacing(4);
-  return f;
-}
 
 QDoubleSpinBox* make_size_spin(QWidget* p, double val, const char* special = nullptr) {
   auto* sb = new QDoubleSpinBox(p);
@@ -73,7 +53,7 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
   cards_[0] = new CollapsibleCard("1.", "Import CAD / Exodus", false, panel);
   auto* btn_imp = new QPushButton("Import CAD or .exo...", cards_[0]);
   connect(btn_imp, &QPushButton::clicked, this, &FemPipelinePanel::import_requested);
-  auto* uform = make_form_layout();
+  auto* uform = make_compact_form_layout();
   source_unit_cb_ = new QComboBox(cards_[0]);
   configure_compact_combo(source_unit_cb_);
   source_unit_cb_->addItem("Auto (from file)", "");
@@ -96,7 +76,7 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
 
   // 2. Heal
   cards_[1] = new CollapsibleCard("2.", "Heal Geometry", false, panel);
-  auto* heal_form = make_form_layout();
+  auto* heal_form = make_compact_form_layout();
   heal_tol_sb_ = new QDoubleSpinBox(cards_[1]);
   configure_field_spin(heal_tol_sb_);
   heal_tol_sb_->setDecimals(7);
@@ -111,7 +91,7 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
 
   // 3. Imprint & Interfaces
   cards_[2] = new CollapsibleCard("3.", "Imprint && Interfaces", false, panel);
-  auto* imp_form = make_form_layout();
+  auto* imp_form = make_compact_form_layout();
   overlap_cb_ = new QComboBox(cards_[2]);
   configure_compact_combo(overlap_cb_);
   overlap_cb_->addItems({"error", "ignore", "priority", "split"});
@@ -141,7 +121,7 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
 
   // 5. 3D Volume Meshing
   cards_[4] = new CollapsibleCard("5.", "3D Volume Meshing", false, panel);
-  auto* mform = make_form_layout();
+  auto* mform = make_compact_form_layout();
   order_cb_ = new QComboBox(cards_[4]);
   configure_compact_combo(order_cb_);
   order_cb_->setObjectName("femOrderCombo");
@@ -240,7 +220,7 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
   local_mode_cb_->addItem("Partial Region (Zone / Paint / Lasso)");
   local_ent_page_ = new QWidget(cards_[5]);
   auto* ent_page = local_ent_page_;
-  auto* lform = make_form_layout();
+  auto* lform = make_compact_form_layout();
   auto* lt_row = new QHBoxLayout();
   lt_row->setSpacing(4);
   local_kind_cb_ = new QComboBox(ent_page);
@@ -303,11 +283,11 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
               if (auto* bl = cards_[5]->body_widget()->layout()) bl->invalidate();
               if (auto* ol = cards_[5]->layout()) { ol->invalidate(); ol->activate(); }
               cards_[5]->updateGeometry();
-              cards_[5]->adjustSize();
+              if (auto* p = cards_[5]->parentWidget(); p && p->layout()) p->layout()->activate();
             }
           });
 
-  auto* budget_row = make_form_layout();
+  auto* budget_row = make_compact_form_layout();
   budget_row->addRow("Budget Cap:", max_elements_sb_);
   btn_local_refine_ = new QPushButton("Local Auto-Refine", cards_[5]);
   btn_local_refine_->setMinimumWidth(0);

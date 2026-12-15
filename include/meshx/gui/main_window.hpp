@@ -77,6 +77,8 @@ class MainWindow : public QMainWindow {
   QComboBox* workbench_switcher() const { return workbench_combo_; }
   QStackedWidget* explorer_stack() const { return explorer_stack_; }
   QStackedWidget* pipeline_stack() const { return pipeline_stack_; }
+  QDockWidget* pipeline_dock() const { return pipe_dock_; }
+  const std::array<CollapsibleCard*, 7>& dagmc_step_cards() const { return step_cards_; }
   FemExplorerPanel* fem_explorer() const { return fem_explorer_; }
   FemPipelinePanel* fem_pipeline() const { return fem_pipeline_; }
   QAction* act_run_dagmc() const { return act_run_; }

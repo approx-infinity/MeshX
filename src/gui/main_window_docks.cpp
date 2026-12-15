@@ -203,20 +203,20 @@ void MainWindow::setup_docks() {
 
   // 1. Import
   step_cards_[0] = new CollapsibleCard("1.", "Import Geometry", false, panel);
-  auto* imp_btns = new QHBoxLayout();
   auto* btn_imp_cad = new QPushButton("Import CAD / .py...", step_cards_[0]);
   auto* btn_open_prj = new QPushButton("Open Project...", step_cards_[0]);
   connect(btn_imp_cad, &QPushButton::clicked, this, &MainWindow::on_import);
   connect(btn_open_prj, &QPushButton::clicked, this, &MainWindow::on_open_project);
-  imp_btns->addWidget(btn_imp_cad); imp_btns->addWidget(btn_open_prj);
-  step_cards_[0]->body_layout()->addLayout(imp_btns);
+  step_cards_[0]->body_layout()->addWidget(btn_imp_cad);
+  step_cards_[0]->body_layout()->addWidget(btn_open_prj);
   setup_import_unit_controls(step_cards_[0]->body_layout());
   lay->addWidget(step_cards_[0]);
 
   // 2. Heal
   step_cards_[1] = new CollapsibleCard("2.", "Heal Geometry", false, panel);
-  auto* heal_form = new QFormLayout();
+  auto* heal_form = make_compact_form_layout();
   heal_tol_ = new QDoubleSpinBox(step_cards_[1]);
+  configure_field_spin(heal_tol_);
   heal_tol_->setDecimals(8); heal_tol_->setRange(1e-9, 1.0); heal_tol_->setValue(settings_.heal_tol);
   connect(heal_tol_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
     settings_.heal_tol = v; on_settings_changed(pipeline_state_, StepId::Heal); refresh_pipeline_cards(); mark_dirty();
@@ -234,13 +234,15 @@ void MainWindow::setup_docks() {
 
   // 3. Imprint & Merge
   step_cards_[2] = new CollapsibleCard("3.", "Imprint && Merge", false, panel);
-  auto* imp_form = new QFormLayout();
+  auto* imp_form = make_compact_form_layout();
   imprint_fuzzy_ = new QDoubleSpinBox(step_cards_[2]);
+  configure_field_spin(imprint_fuzzy_);
   imprint_fuzzy_->setDecimals(8); imprint_fuzzy_->setRange(0.0, 1.0); imprint_fuzzy_->setValue(settings_.imprint_fuzzy);
   connect(imprint_fuzzy_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
     settings_.imprint_fuzzy = v; on_settings_changed(pipeline_state_, StepId::Imprint); refresh_pipeline_cards(); mark_dirty();
   });
   overlap_policy_ = new QComboBox(step_cards_[2]);
+  configure_compact_combo(overlap_policy_);
   overlap_policy_->addItems({"error", "priority", "split", "ignore"});
   connect(overlap_policy_, &QComboBox::currentTextChanged, this, [this](const QString& t) {
     settings_.overlaps = t.toStdString(); on_settings_changed(pipeline_state_, StepId::Imprint); refresh_pipeline_cards(); mark_dirty();
@@ -259,11 +261,11 @@ void MainWindow::setup_docks() {
 
   // 4. Materials & Graveyard
   step_cards_[3] = new CollapsibleCard("4.", "Materials && Graveyard", false, panel);
-  auto* mat_form = new QFormLayout();
+  auto* mat_form = make_compact_form_layout();
   graveyard_cb_ = new QCheckBox("Enable Graveyard shell (3D preview)", step_cards_[3]);
-  graveyard_margin_sb_ = new QDoubleSpinBox(step_cards_[3]);
+  graveyard_margin_sb_ = new QDoubleSpinBox(step_cards_[3]); configure_field_spin(graveyard_margin_sb_);
   graveyard_margin_sb_->setDecimals(3); graveyard_margin_sb_->setRange(0.01, 5.0); graveyard_margin_sb_->setValue(settings_.gy_margin);
-  graveyard_thick_sb_ = new QDoubleSpinBox(step_cards_[3]);
+  graveyard_thick_sb_ = new QDoubleSpinBox(step_cards_[3]); configure_field_spin(graveyard_thick_sb_);
   graveyard_thick_sb_->setDecimals(3); graveyard_thick_sb_->setRange(0.01, 1e4); graveyard_thick_sb_->setValue(settings_.gy_thickness);
   auto update_gy_preview = [this] {
     settings_.graveyard = graveyard_cb_->isChecked();
@@ -294,9 +296,9 @@ void MainWindow::setup_docks() {
   step_cards_[4] = new CollapsibleCard("5.", "Faceting && Mesh Size", false, panel);
   facet_preset_seg_ = new SegmentedControl({"Medium", "Coarse", "Fine", "Custom"}, step_cards_[4]);
   step_cards_[4]->body_layout()->addWidget(facet_preset_seg_);
-  fac_form_ = new QFormLayout();
+  fac_form_ = make_compact_form_layout();
   auto mark_fac_dirty = [this] { on_settings_changed(pipeline_state_, StepId::Facet); refresh_pipeline_cards(); mark_dirty(); };
-  mesher_combo_ = new QComboBox(step_cards_[4]);
+  mesher_combo_ = new QComboBox(step_cards_[4]); configure_compact_combo(mesher_combo_);
   mesher_combo_->addItem("OCCT TKMesh (Fast)", "occt");
   const bool gmsh_ok = api::is_gmsh_backend_available();
   mesher_combo_->addItem(gmsh_ok ? "Gmsh (Conformal 2D)" : "Gmsh (install gmsh)", "gmsh");
@@ -309,7 +311,7 @@ void MainWindow::setup_docks() {
     mark_fac_dirty();
   });
   fac_form_->addRow("Mesher:", mesher_combo_);
-  gmsh_algo2d_combo_ = new QComboBox(step_cards_[4]);
+  gmsh_algo2d_combo_ = new QComboBox(step_cards_[4]); configure_compact_combo(gmsh_algo2d_combo_);
   for (const auto& [lbl, id] : std::initializer_list<std::pair<const char*, int>>{
            {"Delaunay (5)", 5}, {"Frontal-Delaunay (6)", 6}, {"MeshAdapt (1)", 1}, {"Automatic (2)", 2}, {"BAMG (7)", 7}}) {
     gmsh_algo2d_combo_->addItem(lbl, id);
@@ -322,7 +324,7 @@ void MainWindow::setup_docks() {
     mark_fac_dirty();
   });
   fac_form_->addRow("Gmsh 2D Algo:", gmsh_algo2d_combo_);
-  gmsh_algo3d_combo_ = new QComboBox(step_cards_[4]);
+  gmsh_algo3d_combo_ = new QComboBox(step_cards_[4]); configure_compact_combo(gmsh_algo3d_combo_);
   for (const auto& [lbl, id] : std::initializer_list<std::pair<const char*, int>>{
            {"HXT (10)", 10}, {"Delaunay (1)", 1}, {"Frontal (4)", 4}, {"MMG3D (7)", 7}, {"R-tree (9)", 9}}) {
     gmsh_algo3d_combo_->addItem(lbl, id);
@@ -335,7 +337,7 @@ void MainWindow::setup_docks() {
     mark_fac_dirty();
   });
   fac_form_->addRow("Gmsh 3D Algo:", gmsh_algo3d_combo_);
-  gmsh_threads_sb_ = new QSpinBox(step_cards_[4]);
+  gmsh_threads_sb_ = new QSpinBox(step_cards_[4]); configure_field_spin(gmsh_threads_sb_);
   gmsh_threads_sb_->setRange(1, 64);
   gmsh_threads_sb_->setValue(settings_.gmsh_threads);
   gmsh_threads_sb_->setToolTip("Number of Gmsh meshing threads (1–64). More threads can use more memory.");
@@ -353,16 +355,16 @@ void MainWindow::setup_docks() {
     sync_widgets_from_settings(); mark_fac_dirty();
   });
   step_cards_[4]->body_layout()->addWidget(volume_tets_cb_);
-  deflection_ = new QDoubleSpinBox(step_cards_[4]);
+  deflection_ = new QDoubleSpinBox(step_cards_[4]); configure_field_spin(deflection_);
   deflection_->setDecimals(6); deflection_->setRange(0.0, 1000.0); deflection_->setValue(settings_.deflection);
   connect(deflection_, &QDoubleSpinBox::valueChanged, this, [this, mark_fac_dirty](double v) { settings_.deflection = v; mark_fac_dirty(); });
-  angular_deg_ = new QDoubleSpinBox(step_cards_[4]);
+  angular_deg_ = new QDoubleSpinBox(step_cards_[4]); configure_field_spin(angular_deg_);
   angular_deg_->setRange(1.0, 60.0); angular_deg_->setValue(settings_.angular_deg);
   connect(angular_deg_, &QDoubleSpinBox::valueChanged, this, [this, mark_fac_dirty](double v) { settings_.angular_deg = v; mark_fac_dirty(); });
-  min_mesh_size_ = new QDoubleSpinBox(step_cards_[4]);
+  min_mesh_size_ = new QDoubleSpinBox(step_cards_[4]); configure_field_spin(min_mesh_size_);
   min_mesh_size_->setDecimals(5); min_mesh_size_->setRange(0.0, 1e5); min_mesh_size_->setValue(settings_.min_size);
   connect(min_mesh_size_, &QDoubleSpinBox::valueChanged, this, [this, mark_fac_dirty](double v) { settings_.min_size = v; mark_fac_dirty(); });
-  max_mesh_size_ = new QDoubleSpinBox(step_cards_[4]);
+  max_mesh_size_ = new QDoubleSpinBox(step_cards_[4]); configure_field_spin(max_mesh_size_);
   max_mesh_size_->setDecimals(5); max_mesh_size_->setRange(0.0, 1e5); max_mesh_size_->setValue(settings_.max_size);
   connect(max_mesh_size_, &QDoubleSpinBox::valueChanged, this, [this, mark_fac_dirty](double v) { settings_.max_size = v; mark_fac_dirty(); });
   connect(facet_preset_seg_, &SegmentedControl::current_index_changed, this, [this](int idx) {
@@ -396,15 +398,15 @@ void MainWindow::setup_docks() {
 
   // 6. Verify
   step_cards_[5] = new CollapsibleCard("6.", "Verify Watertightness", false, panel);
-  auto* ver_form = new QFormLayout();
-  ray_samples_ = new QSpinBox(step_cards_[5]);
+  auto* ver_form = make_compact_form_layout();
+  ray_samples_ = new QSpinBox(step_cards_[5]); configure_field_spin(ray_samples_);
   ray_samples_->setRange(0, 100000); ray_samples_->setValue(static_cast<int>(settings_.ray_samples));
   connect(ray_samples_, &QSpinBox::valueChanged, this, [this](int v) {
     settings_.ray_samples = static_cast<std::size_t>(v);
     on_settings_changed(pipeline_state_, StepId::Verify); refresh_pipeline_cards(); mark_dirty();
   });
   ver_form->addRow("Ray samples:", ray_samples_);
-  openmc_particles_ = new QSpinBox(step_cards_[5]);
+  openmc_particles_ = new QSpinBox(step_cards_[5]); configure_field_spin(openmc_particles_);
   openmc_particles_->setRange(100, 1000000); openmc_particles_->setSingleStep(5000); openmc_particles_->setValue(10000);
   ver_form->addRow("OpenMC particles:", openmc_particles_);
   auto* btn_ver = new QPushButton("Run Verify (F7)", step_cards_[5]);

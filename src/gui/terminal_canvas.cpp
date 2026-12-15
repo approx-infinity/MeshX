@@ -185,18 +185,18 @@ void TerminalCanvasWidget::on_pty_ready() {
 #if defined(__unix__)
   if (master_fd_ < 0) return;
   QByteArray total;
+  bool eof_hit = false;
   char buf[8192];
   for (int iter = 0; iter < 32; ++iter) {
     const ssize_t n = ::read(master_fd_, buf, sizeof(buf));
-    if (n > 0) total.append(buf, static_cast<int>(n));
-    else if (n == 0) {
-      if (!total.isEmpty()) break;
-      stop_process();
-      return;
+    if (n > 0) {
+      total.append(buf, static_cast<int>(n));
+    } else if (n == 0) {
+      eof_hit = true;
+      break;
     } else {
-      if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-      stop_process();
-      return;
+      if (errno != EAGAIN && errno != EWOULDBLOCK) eof_hit = true;
+      break;
     }
   }
   if (!total.isEmpty()) {
@@ -214,6 +214,7 @@ void TerminalCanvasWidget::on_pty_ready() {
     emit output_received();
     update();
   }
+  if (eof_hit) stop_process();
 #endif
 }
 

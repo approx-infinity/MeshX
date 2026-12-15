@@ -207,21 +207,22 @@ int main(int argc, char** argv) {
   BRIDGE_REQUIRE(term->codex_toml_snippet().contains(sp));
   win.command_dock()->show_terminal_tab();
   BRIDGE_REQUIRE(win.command_dock()->is_terminal_active());
+  QApplication::processEvents();
   term->resize(640, 240);
   if (auto* cv = term->findChild<meshx::gui::TerminalCanvasWidget*>(QStringLiteral("TermCanvas"))) {
     cv->resize(620, 200);
   }
-  QApplication::processEvents();
   term->start_command(
       QStringLiteral("/bin/sh"),
-      {QStringLiteral("-c"), QStringLiteral("printf 'PTY_OK:%s\\n' \"$MESHX_GUI_SOCKET\"; seq 1 50; echo SEQ_DONE")});
+      {QStringLiteral("-c"), QStringLiteral("printf 'PTY_OK:%s\\n' \"$MESHX_GUI_SOCKET\"; seq 1 200; echo SEQ_DONE")});
   QElapsedTimer pt;
   pt.start();
-  while (pt.elapsed() < 2000 && !term->transcript_text().contains(QStringLiteral("SEQ_DONE"))) {
+  while (pt.elapsed() < 4000 && !term->transcript_text().contains(QStringLiteral("SEQ_DONE"))) {
     QApplication::processEvents(QEventLoop::AllEvents, 20);
   }
   QString flat_out = term->transcript_text();
   flat_out.remove(QLatin1Char('\n'));
+  BRIDGE_REQUIRE(flat_out.contains(QStringLiteral("SEQ_DONE")));
   BRIDGE_REQUIRE(flat_out.contains(QStringLiteral("PTY_OK:") + sp));
   // Verify terminal wheel scroll & scrollbar update cleanly
   auto* term_sb = term->findChild<QScrollBar*>(QStringLiteral("TermScrollBar"));
