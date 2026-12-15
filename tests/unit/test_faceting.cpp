@@ -152,6 +152,9 @@ MESHX_TEST("Gmsh backend: .geo script generation, .msh v4.1 parser, and topology
   spec.gmsh_algorithm_2d = 6;
   const std::string frontal_geo = build_gmsh_geo_script("model.brep", "mesh.msh", m, spec);
   MESHX_CHECK(frontal_geo.find("Mesh.Algorithm = 6;") != std::string::npos);
+  MESHX_CHECK(frontal_geo.find("Mesh.MaxNumThreads2D = 4;") != std::string::npos);
+  const std::string st2d_geo = build_gmsh_geo_script("model.brep", "mesh.msh", m, spec, false, true);
+  MESHX_CHECK(st2d_geo.find("Mesh.MaxNumThreads2D = 1;") != std::string::npos);
 
   geom::Model thin;
   MESHX_REQUIRE(thin.set_shape(BRepPrimAPI_MakeBox(1000.0, 1000.0, 0.2).Shape()).is_ok());

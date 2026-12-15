@@ -42,6 +42,7 @@ struct ProjectSnapshot {
   std::map<std::uint32_t, api::MeshSizeOverride> vol_mesh_sizes;
   std::map<std::uint32_t, api::MeshSizeOverride> surf_mesh_sizes;
   std::map<std::uint32_t, api::MeshSizeOverride> curve_mesh_sizes;
+  std::vector<api::CurveSummary> curves;
   std::map<std::uint32_t, std::size_t> vol_max_elements;
   std::map<std::uint32_t, std::size_t> surf_max_elements;
   std::map<std::uint32_t, std::size_t> vol_tet_counts;

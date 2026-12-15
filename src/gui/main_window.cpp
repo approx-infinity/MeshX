@@ -24,7 +24,7 @@ namespace meshx::gui {
 namespace {
 bool is_supported_cad_extension(const QString& path) {
   static const QStringList kExts = {
-      "step", "stp", "iges", "igs", "brep", "py",
+      "step", "stp", "iges", "igs", "brep", "py", "yaml", "yml",
       "h5m",  "exo", "e", "msh", "vtk",  "stl", "obj",  "off", "ply"};
   return kExts.contains(QFileInfo(path).suffix().toLower());
 }
@@ -52,6 +52,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
               viewport_->set_selected_surface(sid);
               update_surface_properties(sid);
               if (fem_explorer_) fem_explorer_->sync_selection({}, sid);
+            } else if (!sel.edges.empty()) {
+              const std::uint32_t eid = *sel.edges.begin();
+              viewport_->set_selected_edge(eid);
+              update_edge_properties(eid);
+              if (fem_explorer_) fem_explorer_->sync_selection({}, 0);
             } else {
               viewport_->set_selected_volumes(sel.volumes);
               sync_selection_to_tree(sel.volumes);
@@ -73,6 +78,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           &AppState::select_volumes);
   connect(viewport_, &ViewportWidget::surface_selected, &app_state_,
           &AppState::select_surface);
+  connect(viewport_, &ViewportWidget::edge_selected, &app_state_,
+          &AppState::select_edge);
   connect(viewport_, &ViewportWidget::visibility_changed, &app_state_,
           &AppState::set_hidden);
   connect(viewport_, &ViewportWidget::cursor_world_moved, this,
@@ -140,6 +147,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 void MainWindow::refresh_snapshot() {
   snapshot_.volumes = project_.volumes();
   snapshot_.surfaces = project_.surfaces();
+  snapshot_.curves = project_.curves();
   snapshot_.vol_mesh_sizes = project_.volume_mesh_sizes();
   snapshot_.surf_mesh_sizes = project_.surface_mesh_sizes();
   snapshot_.curve_mesh_sizes = project_.curve_mesh_sizes();
@@ -238,7 +246,7 @@ void MainWindow::open_cad_file(const QString& path, const QString& source_unit) 
   const QString eff_unit = !source_unit.isEmpty()
                                ? source_unit
                                : QString::fromStdString(settings_.source_unit);
-  if (QFileInfo(path).suffix().toLower() == "py") {
+  if (const QString ext = QFileInfo(path).suffix().toLower(); ext == "py" || ext == "yaml" || ext == "yml") {
     open_python_cad_file(path, QString(), eff_unit);
     return;
   }
@@ -308,9 +316,9 @@ void MainWindow::dropEvent(QDropEvent* event) {
 void MainWindow::on_import() {
   const QStringList paths = open_files_dialog(
       this, "Import CAD, Python Script, Mesh, or DAGMC File(s)",
-      "All Supported (*.step *.stp *.iges *.igs *.brep *.py *.h5m *.exo *.e *.msh *.vtk *.stl *.obj *.off *.ply);;"
+      "All Supported (*.step *.stp *.iges *.igs *.brep *.py *.yaml *.yml *.h5m *.exo *.e *.msh *.vtk *.stl *.obj *.off *.ply);;"
       "CAD B-Rep (*.step *.stp *.iges *.igs *.brep);;"
-      "Python CAD — CadQuery / Paramak (*.py);;"
+      "Python CAD & ParaStell Config (*.py *.yaml *.yml);;"
       "Mesh, DAGMC & Exodus (*.h5m *.exo *.e *.msh *.vtk *.stl *.obj *.off *.ply);;All Files (*)");
   QStringList cmds;
   for (const QString& p : paths) cmds.append("import " + quote_command_arg(p));
@@ -350,6 +358,9 @@ void MainWindow::rebuild_override_chips() {
   }
   for (const auto& [sid, ov] : snapshot_.surf_mesh_sizes) {
     add_chip(QString("Surf #%1: min=%2 max=%3").arg(sid).arg(ov.min_size).arg(ov.max_size), QString("meshsize surf %1 0 0").arg(sid));
+  }
+  for (const auto& [cid, ov] : snapshot_.curve_mesh_sizes) {
+    add_chip(QString("Curve #%1: min=%2 max=%3").arg(cid).arg(ov.min_size).arg(ov.max_size), QString("meshsize curve %1 0 0").arg(cid));
   }
 }
 
@@ -425,6 +436,7 @@ void MainWindow::update_status_badges() {
   if (sel_lbl_) {
     const auto& s = app_state_.selection();
     if (!s.surfaces.empty()) sel_lbl_->setText(QString("  Sel: Surface #%1  ").arg(*s.surfaces.begin()));
+    else if (!s.edges.empty()) sel_lbl_->setText(QString("  Sel: Edge #%1  ").arg(*s.edges.begin()));
     else sel_lbl_->setText(QString("  Sel: %1 vol(s)  ").arg(s.volumes.size()));
   }
   if (tris_lbl_) tris_lbl_->setText(QString("  %1 tris  ").arg(snapshot_.triangle_count));
@@ -437,29 +449,6 @@ void MainWindow::update_status_badges() {
 }
 
 void MainWindow::mark_dirty(bool dirty) { setWindowModified(dirty); }
-
-namespace {
-class LambdaUndoCommand : public QUndoCommand {
- public:
-  LambdaUndoCommand(const QString& text, std::function<void()> undo_fn, std::function<void()> redo_fn)
-      : QUndoCommand(text), undo_fn_(std::move(undo_fn)), redo_fn_(std::move(redo_fn)) {}
-  void undo() override { if (undo_fn_) undo_fn_(); }
-  void redo() override {
-    if (first_) { first_ = false; return; }
-    if (redo_fn_) redo_fn_();
-  }
- private:
-  std::function<void()> undo_fn_;
-  std::function<void()> redo_fn_;
-  bool first_ = true;
-};
-}  // namespace
-
-void MainWindow::push_metadata_undo(const QString& text,
-                                    std::function<void()> undo_fn,
-                                    std::function<void()> redo_fn) {
-  undo_stack_.push(new LambdaUndoCommand(text, std::move(undo_fn), std::move(redo_fn)));
-}
 
 void MainWindow::apply_theme(ThemeMode mode) {
   theme_ = mode;

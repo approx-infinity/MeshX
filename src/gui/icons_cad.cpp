@@ -215,9 +215,16 @@ bool paint_cad_icon(QPainter& p, IconId id, const IconPalette& pal) {
     }
     case IconId::PickSurface: {
       draw_iso_edges(p, pal.ink_soft, 1.3, 12.0, 12.0, 7.6, 4.3);
-      p.setBrush(with_alpha(pal.orange, pal.dark_bg ? 165 : 145));
-      p.setPen(QPen(pal.orange, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(with_alpha(pal.blue, pal.dark_bg ? 165 : 145));
+      p.setPen(QPen(pal.blue, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
       p.drawPolygon(iso_right(12.0, 12.0, 7.6, 4.3));
+      return true;
+    }
+    case IconId::PickEdge: {
+      const double cx = 12.0, cy = 12.0, dx = 7.6, dy = 4.3;
+      draw_iso_edges(p, pal.ink_soft, 1.25, cx, cy, dx, dy);
+      p.setPen(QPen(pal.blue, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.drawLine(QPointF(cx, cy), QPointF(cx + dx, cy - dy));
       return true;
     }
     case IconId::Measure: {

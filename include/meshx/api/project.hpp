@@ -35,6 +35,18 @@ struct SurfaceSummary {
   std::string bc;
 };
 
+struct CurveSummary {
+  std::uint32_t id = 0;
+  double length = 0.0;
+  BBox bbox;
+};
+
+struct EdgeSegment {
+  std::uint32_t curve_id = 0;
+  Vec3 a;
+  Vec3 b;
+};
+
 struct IssueSummary {
   std::string severity;
   std::string code;
@@ -117,6 +129,7 @@ struct MeshBuffer {
   std::vector<std::uint32_t> tet_block_ids;
   std::vector<double> tet_scaled_jacobians;
   std::vector<double> surf_min_jacobians;
+  std::vector<EdgeSegment> cad_edges;
 };
 
 struct FemSidesetRule {
@@ -358,6 +371,7 @@ class Project {
   // Queries (plain data only)
   std::vector<VolumeSummary> volumes() const;
   std::vector<SurfaceSummary> surfaces() const;
+  std::vector<CurveSummary> curves() const;
   BBox bbox() const;
   MeshBuffer mesh_buffer() const;
   bool has_geometry() const;

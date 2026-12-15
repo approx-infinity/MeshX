@@ -406,7 +406,8 @@ int meshx_python_cad_envs_json(meshx_project* p) {
     meshx::core::write_json_str(out, e.version);
     out << ", \"has_cadquery\": " << (e.has_cadquery ? "true" : "false")
         << ", \"has_paramak\": " << (e.has_paramak ? "true" : "false")
-        << ", \"has_build123d\": " << (e.has_build123d ? "true" : "false") << '}';
+        << ", \"has_build123d\": " << (e.has_build123d ? "true" : "false")
+        << ", \"has_parastell\": " << (e.has_parastell ? "true" : "false") << '}';
   }
   out << "]}";
   p->last_error.clear();

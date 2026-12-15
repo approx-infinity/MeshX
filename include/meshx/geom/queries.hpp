@@ -11,11 +11,20 @@
 
 namespace meshx::geom {
 
+struct CurveSegment {
+  CurveId curve_id;
+  Vec3 a;
+  Vec3 b;
+};
+
 // Topology adjacency queries
 std::vector<SurfaceId> surfaces_of_volume(const Model& model, VolumeId vid);
 std::vector<VolumeId> volumes_of_surface(const Model& model, SurfaceId sid);
 std::vector<CurveId> curves_of_surface(const Model& model, SurfaceId sid);
 std::vector<VertexId> vertices_of_curve(const Model& model, CurveId cid);
+std::vector<CurveSegment> discretize_curves(const Model& model,
+                                            double deflection = 0.0,
+                                            std::size_t max_segments_per_curve = 64);
 
 // Spatial queries (using OCCT BRepClass3d / BRepExtrema)
 std::vector<VolumeId> classify_point(const Model& model,

@@ -4,6 +4,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QItemSelectionModel>
@@ -423,6 +424,16 @@ void MainWindow::update_surface_properties(std::uint32_t surface_id) {
   }
 }
 
+void MainWindow::update_edge_properties(std::uint32_t edge_id) {
+  if (!props_panel_) return;
+  if (edge_id == 0) { props_panel_->set_selection({}, 0); return; }
+  const api::CurveSummary* hit_c = nullptr;
+  for (const auto& c : snapshot_.curves) {
+    if (c.id == edge_id) { hit_c = &c; break; }
+  }
+  props_panel_->set_edge_selection(edge_id, hit_c, snapshot_.curve_mesh_sizes);
+}
+
 void MainWindow::apply_tree_filter() { if (tree_proxy_) tree_proxy_->invalidate(); }
 
 void MainWindow::refresh_pipeline_cards() {
@@ -438,6 +449,45 @@ void MainWindow::refresh_pipeline_cards() {
   for (std::size_t i = 0; i < step_cards_.size(); ++i) {
     if (step_cards_[i]) step_cards_[i]->set_step_state(pipeline_state_.steps[i]);
   }
+}
+
+void MainWindow::on_export_exodus() {
+  if (!project_.has_facets()) { command_dock_->log_error("Generate or import a FEM mesh first."); return; }
+  const QString path = QFileDialog::getSaveFileName(
+      this, "Export Exodus II (.exo)", "model.exo", "Exodus II (*.exo *.e);;All Files (*)");
+  if (path.isEmpty()) return;
+  const Status st = project_.export_fem(path.toStdString());
+  if (st.is_err()) {
+    command_dock_->log_error("Exodus export failed: " + QString::fromStdString(st.error().message));
+    return;
+  }
+  command_dock_->log_info("Exported Exodus II: " + path);
+}
+
+void MainWindow::on_export_vtu() {
+  if (!project_.has_facets()) { command_dock_->log_error("Generate or import a FEM mesh first."); return; }
+  const QString path = QFileDialog::getSaveFileName(
+      this, "Export ParaView VTU (.vtu)", "model.vtu", "VTK UnstructuredGrid (*.vtu);;All Files (*)");
+  if (path.isEmpty()) return;
+  const Status st = project_.export_fem("", "", path.toStdString());
+  if (st.is_err()) {
+    command_dock_->log_error("VTU export failed: " + QString::fromStdString(st.error().message));
+    return;
+  }
+  command_dock_->log_info("Exported VTU: " + path);
+}
+
+void MainWindow::on_export_msh() {
+  if (!project_.has_facets()) { command_dock_->log_error("Generate or import a FEM mesh first."); return; }
+  const QString path = QFileDialog::getSaveFileName(
+      this, "Export Gmsh (.msh)", "model.msh", "Gmsh MSH v4 (*.msh);;All Files (*)");
+  if (path.isEmpty()) return;
+  const Status st = project_.export_fem("", path.toStdString());
+  if (st.is_err()) {
+    command_dock_->log_error("MSH export failed: " + QString::fromStdString(st.error().message));
+    return;
+  }
+  command_dock_->log_info("Exported Gmsh MSH: " + path);
 }
 
 }  // namespace meshx::gui

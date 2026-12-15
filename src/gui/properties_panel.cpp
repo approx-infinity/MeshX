@@ -273,6 +273,7 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
   f3->addRow(make_key_lbl("Parent Vols:", p3), link_row);
   f3->addRow(sf_mesh_key_, meshs_row);
   stack_->addWidget(p3);
+  setup_edge_page();
 
   set_known_materials({"steel", "water", "uo2", "zircaloy", "graphite",
                        "copper", "tungsten", "vacuum"});
@@ -332,6 +333,11 @@ void PropertiesPanel::set_project_summary(const ProjectSnapshot& snap) {
       }
     }
   }
+  if (current_edge_id_ != 0 && stack_ && stack_->currentIndex() == 4) {
+    const api::CurveSummary* hit_c = nullptr;
+    for (const auto& c : snap.curves) if (c.id == current_edge_id_) { hit_c = &c; break; }
+    set_edge_selection(current_edge_id_, hit_c, snap.curve_mesh_sizes);
+  }
   sum_vols_lbl_->setText(QString::number(snap.volumes.size()));
   sum_surfs_lbl_->setText(QString::number(snap.surfaces.size()));
   if (mode_ == WorkbenchMode::Fem) {
@@ -358,13 +364,15 @@ void PropertiesPanel::set_project_summary(const ProjectSnapshot& snap) {
   }
   sum_unassigned_lbl_->setText(QString::number(un));
   sum_overrides_lbl_->setText(
-      QString::number(snap.vol_mesh_sizes.size() + snap.surf_mesh_sizes.size()));
+      QString::number(snap.vol_mesh_sizes.size() + snap.surf_mesh_sizes.size() +
+                      snap.curve_mesh_sizes.size()));
 }
 
 void PropertiesPanel::set_surface_selection(
     const api::SurfaceSummary& surf,
     const std::map<std::uint32_t, api::MeshSizeOverride>& surf_overrides) {
   current_ids_.clear();
+  current_edge_id_ = 0;
   current_surface_id_ = surf.id;
   current_fwd_vol_ = surf.fwd_vol;
   current_rev_vol_ = surf.rev_vol;
@@ -413,6 +421,7 @@ void PropertiesPanel::set_selection(
     std::size_t adjacent_surfaces,
     const std::map<std::uint32_t, api::MeshSizeOverride>& overrides) {
   current_surface_id_ = 0;
+  current_edge_id_ = 0;
   current_ids_.clear();
   for (const auto& v : selected_volumes) current_ids_.push_back(v.id);
 

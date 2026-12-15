@@ -96,6 +96,7 @@ ViewportLeftToolbar::ViewportLeftToolbar(QWidget* parent) : QFrame(parent) {
 
   auto* b_vol = add_btn(IconId::PickVolume, "Pick Volumes (V)", 0);
   add_btn(IconId::PickSurface, "Pick Surfaces (S)", 1);
+  add_btn(IconId::PickEdge, "Pick Edges (C)", 7);
   add_btn(IconId::Measure, "Measure Distance (M)", 2);
   add_btn(IconId::PaintBrush, "Paint Refinement Patch (B)", 3);
   add_btn(IconId::Eraser, "Erase Painted Selection (E)", 6);

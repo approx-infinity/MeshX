@@ -120,7 +120,7 @@ void MainWindow::setup_import_unit_controls(QVBoxLayout* body) {
   uform->setSpacing(4);
   import_unit_cb_ = new QComboBox(step_cards_[0]);
   import_unit_cb_->addItem("Auto (from file)", "");
-  import_unit_cb_->addItem("cm (1:1 — Paramak / DAGMC)", "cm");
+  import_unit_cb_->addItem("cm (1:1 — Paramak / ParaStell / DAGMC)", "cm");
   import_unit_cb_->addItem("mm (×0.1 → cm)", "mm");
   import_unit_cb_->addItem("m (×100 → cm)", "m");
   import_unit_cb_->addItem("in (×2.54 → cm)", "in");
@@ -265,21 +265,22 @@ void MainWindow::on_preferences() {
                                      ? api::find_best_cad_python()
                                      : hint.toStdString();
     if (resolved.empty()) {
-      py_status->set_status("No CadQuery/Paramak Python found", "warn");
+      py_status->set_status("No CadQuery / Paramak / ParaStell Python found", "warn");
       py_info->setText(
-          "Install cadquery/paramak in a Conda or venv environment, or browse to its python binary.");
+          "Install cadquery, paramak, or parastell in a Conda/venv environment, or browse to its python binary.");
       return;
     }
     const api::PythonCadEnv env = api::inspect_cad_python_env(resolved);
     if (!env.usable()) {
-      py_status->set_status("Missing cadquery / paramak", "error");
+      py_status->set_status("Missing cadquery / paramak / parastell", "error");
       py_info->setText(QString::fromStdString(resolved) +
-                       " cannot import cadquery, paramak, or build123d.");
+                       " cannot import cadquery, paramak, parastell, or build123d.");
       return;
     }
     QStringList pkgs;
     if (env.has_cadquery) pkgs << "cadquery";
     if (env.has_paramak) pkgs << "paramak";
+    if (env.has_parastell) pkgs << "parastell";
     if (env.has_build123d) pkgs << "build123d";
     py_status->set_status("Ready (" + pkgs.join(", ") + ")", "pass");
     py_info->setText(QString("Python %1 — %2")
@@ -301,7 +302,7 @@ void MainWindow::on_preferences() {
   });
 
   auto* unit_cb = new QComboBox(py_tab);
-  unit_cb->addItem("cm (Paramak / OpenMC default)", "cm");
+  unit_cb->addItem("cm (Paramak / ParaStell / OpenMC default)", "cm");
   unit_cb->addItem("mm (Standard mechanical CAD)", "mm");
   unit_cb->addItem("m (SI meters)", "m");
   const QString cur_unit = app_cfg.value("pythonCadSourceUnit", "cm").toString();

@@ -23,6 +23,7 @@ def _default_lib_path() -> str:
     root = Path(__file__).resolve().parents[2]
     for cand in (
         root / "build" / "gui" / "libmeshx_c.so",
+        root / "build" / "release" / "libmeshx_c.so",
         root / "build" / "libmeshx_c.so",
     ):
         if cand.is_file():
@@ -89,6 +90,52 @@ def _merge_codex_toml(path: Path, entry: dict[str, Any]) -> str:
     return str(path)
 
 
+def sync_vscode_workspace_mcp(
+    workspace_dir: str | Path,
+    *,
+    mcp_script: str | None = None,
+    lib_path: str | None = None,
+    gui_socket: str | None = None,
+) -> str:
+    """Merge the `meshx` stdio MCP server into `<workspace>/.vscode/mcp.json` (`servers` schema)."""
+    ws = Path(workspace_dir).resolve()
+    cfg_path = ws / ".vscode" / "mcp.json"
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    data: dict[str, Any] = {}
+    if cfg_path.is_file():
+        raw = cfg_path.read_text(encoding="utf-8").strip()
+        if raw:
+            loaded = json.loads(raw)
+            if isinstance(loaded, dict):
+                data = loaded
+
+    servers = data.setdefault("servers", {})
+    if not isinstance(servers, dict):
+        servers = {}
+        data["servers"] = servers
+
+    script = mcp_script or _default_mcp_script()
+    lib = _default_lib_path() if lib_path is None else lib_path
+    sock = (os.environ.get("MESHX_GUI_SOCKET", "").strip() if gui_socket is None else gui_socket)
+
+    if script == "meshx-mcp":
+        entry: dict[str, Any] = {"type": "stdio", "command": "meshx-mcp", "args": []}
+        env: dict[str, str] = {}
+    else:
+        entry = {"type": "stdio", **_build_mcp_entry(script, lib)}
+        env = dict(entry.get("env") or {})
+    if lib:
+        env["MESHX_LIB"] = lib
+    if sock:
+        env["MESHX_GUI_SOCKET"] = sock
+    if env:
+        entry["env"] = env
+
+    servers["meshx"] = entry
+    cfg_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return str(cfg_path)
+
+
 def install_cli_mcp_configs(
     *,
     home_dir: str | Path | None = None,
@@ -109,17 +156,30 @@ def install_cli_mcp_configs(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Configure MeshX MCP server for Codex CLI, Gemini CLI, and Claude Code."
+        description="Configure MeshX MCP server for Codex CLI, Gemini CLI, Claude Code, and VS Code."
     )
     parser.add_argument("--home", default=None, help="Override user HOME directory.")
     parser.add_argument("--mcp-script", default=None, help="Path to mcp_server.py.")
     parser.add_argument("--lib-path", default=None, help="Path to libmeshx_c.so.")
+    parser.add_argument(
+        "--workspace",
+        default=None,
+        help="Optional workspace directory in which to sync .vscode/mcp.json.",
+    )
+    parser.add_argument("--gui-socket", default=None, help="Optional live MESHX_GUI_SOCKET path.")
     args = parser.parse_args(argv)
     updated = install_cli_mcp_configs(
         home_dir=args.home,
         mcp_script=args.mcp_script,
         lib_path=args.lib_path,
     )
+    if args.workspace:
+        updated["vscode"] = sync_vscode_workspace_mcp(
+            args.workspace,
+            mcp_script=args.mcp_script,
+            lib_path=args.lib_path,
+            gui_socket=args.gui_socket,
+        )
     print(json.dumps({"updated": updated}, indent=2))
     return 0
 

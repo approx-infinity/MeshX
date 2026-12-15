@@ -17,6 +17,7 @@ enum class WorkbenchMode {
 struct SelectionState {
   std::set<std::uint32_t> volumes;
   std::set<std::uint32_t> surfaces;
+  std::set<std::uint32_t> edges;
   std::uint32_t hovered_volume = 0;
   std::set<std::uint32_t> hidden;
 };
@@ -29,25 +30,38 @@ class AppState : public QObject {
   const SelectionState& selection() const { return sel_; }
 
   void select_volumes(const std::set<std::uint32_t>& vols) {
-    if (sel_.volumes == vols && sel_.surfaces.empty()) return;
+    if (sel_.volumes == vols && sel_.surfaces.empty() && sel_.edges.empty()) return;
     sel_.volumes = vols;
     sel_.surfaces.clear();
+    sel_.edges.clear();
     emit selection_changed(sel_);
   }
 
   void select_surface(std::uint32_t surf_id) {
     std::set<std::uint32_t> next;
     if (surf_id != 0) next.insert(surf_id);
-    if (sel_.surfaces == next && sel_.volumes.empty()) return;
+    if (sel_.surfaces == next && sel_.volumes.empty() && sel_.edges.empty()) return;
     sel_.surfaces = std::move(next);
     sel_.volumes.clear();
+    sel_.edges.clear();
+    emit selection_changed(sel_);
+  }
+
+  void select_edge(std::uint32_t edge_id) {
+    std::set<std::uint32_t> next;
+    if (edge_id != 0) next.insert(edge_id);
+    if (sel_.edges == next && sel_.volumes.empty() && sel_.surfaces.empty()) return;
+    sel_.edges = std::move(next);
+    sel_.volumes.clear();
+    sel_.surfaces.clear();
     emit selection_changed(sel_);
   }
 
   void clear_selection() {
-    if (sel_.volumes.empty() && sel_.surfaces.empty()) return;
+    if (sel_.volumes.empty() && sel_.surfaces.empty() && sel_.edges.empty()) return;
     sel_.volumes.clear();
     sel_.surfaces.clear();
+    sel_.edges.clear();
     emit selection_changed(sel_);
   }
 

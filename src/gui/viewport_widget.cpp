@@ -48,7 +48,7 @@ ViewportWidget::~ViewportWidget() {
   for (GLuint* a : {&tri_vao_, &feat_edge_vao_, &edge_vao_, &grid_vao_, &graveyard_vao_, &clip_gizmo_vao_}) {
     if (*a) glDeleteVertexArrays(1, a);
   }
-  destroy_tet_slice_gl(); destroy_region_gl();
+  destroy_tet_slice_gl(); destroy_region_gl(); destroy_sel_edge_gl();
   doneCurrent();
 }
 
@@ -266,8 +266,7 @@ void ViewportWidget::initializeGL() {
   setup_vao(grid_vao_, grid_vbo_);
   setup_vao(graveyard_vao_, graveyard_vbo_);
   setup_vao(clip_gizmo_vao_, clip_gizmo_vbo_);
-  setup_tet_slice_gl();
-  setup_region_gl();
+  setup_tet_slice_gl(); setup_region_gl(); setup_sel_edge_gl();
 }
 
 void ViewportWidget::upload_buffers() {
@@ -468,6 +467,7 @@ void ViewportWidget::paintGL() {
     }
 
     if (vol_wire) draw_tet_wireframe();
+    draw_selected_edge();
     if (clip_on) {
       draw_tet_slice();
       glDisable(GL_CLIP_DISTANCE0);

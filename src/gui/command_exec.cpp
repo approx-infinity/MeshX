@@ -18,14 +18,14 @@ namespace {
 struct CommandEntry { const char* name; const char* usage; const char* summary; bool mutates_project; };
 
 constexpr CommandEntry kCommands[] = {
-    {"import", "import <path> [var] [unit]", "Import CAD/DAGMC/Python (STEP/IGES/BREP/PY/H5M/MSH/VTK/STL)", true},
-    {"py", "py <code>", "Execute inline CadQuery/Paramak Python code and render solids", true},
+    {"import", "import <path> [var] [unit]", "Import CAD/DAGMC/Python/ParaStell-YAML (STEP/IGES/BREP/PY/YAML/H5M/MSH/VTK/STL)", true},
+    {"py", "py <code>", "Execute inline CadQuery/Paramak/ParaStell Python code and render solids", true},
     {"heal", "heal [tol]", "Heal geometry (default tol from PipelineSettings)", true},
     {"imprint", "imprint [fuzzy] [policy]", "Imprint & merge (policy: error|priority|split|ignore)", true},
     {"material", "material <glob|id> [id] <mat>", "Assign material by volume name glob or volume ID", true},
     {"bc", "bc plane <px> <py> <pz> <nx> <ny> <nz> <kind>", "Assign BC to surfaces on a plane", true},
     {"graveyard", "graveyard [margin] [thickness]", "Enable graveyard bounding shell", true},
-    {"meshsize", "meshsize <min> <max> | vol|surf <id> <min> <max> | clear", "Set global or local mesh size", true},
+    {"meshsize", "meshsize <min> <max> | vol|surf|curve <id> <min> <max> | clear", "Set global or local mesh size", true},
     {"mesher", "mesher <occt|gmsh>", "Select mesher backend (OCCT TKMesh or Gmsh)", true},
     {"gmshalgo", "gmshalgo <2d> [3d]", "Set Gmsh 2D/3D algorithms (2D: 1,2,5,6,7; 3D: 1,4,7,9,10)", true},
     {"volumemesh", "volumemesh <on|off>", "Toggle 3D conformal tetrahedral volume mesh (Gmsh)", true},
@@ -255,7 +255,8 @@ void MainWindow::execute_command(const QString& raw, bool from_console) {
     return;
   }
   if (cmd == "py" || trimmed.startsWith("from cadquery") || trimmed.startsWith("from paramak") ||
-      (cmd == "import" && toks.size() >= 3 && (toks[2] == "as" || toks[1] == "cadquery" || toks[1] == "paramak"))) {
+      trimmed.startsWith("from parastell") ||
+      (cmd == "import" && toks.size() >= 3 && (toks[2] == "as" || toks[1] == "cadquery" || toks[1] == "paramak" || toks[1] == "parastell"))) {
     const QString code = (cmd == "py") ? trimmed.mid(2).trimmed() : trimmed;
     if (code.isEmpty()) { finish_sync(false, "Usage: py <code>"); return; }
     if (!code.contains('\n') && !code.contains(';') && !code.contains('=') &&
@@ -266,7 +267,7 @@ void MainWindow::execute_command(const QString& raw, bool from_console) {
   }
   if (cmd == "import") {
     if (toks.size() < 2) { finish_sync(false, "Usage: import <path> [var] [unit]"); return; }
-    if (toks[1].endsWith(".py", Qt::CaseInsensitive)) open_python_cad_file(toks[1], toks.size() >= 3 ? toks[2] : QString(), toks.size() >= 4 ? toks[3] : QString());
+    if (toks[1].endsWith(".py", Qt::CaseInsensitive) || toks[1].endsWith(".yaml", Qt::CaseInsensitive) || toks[1].endsWith(".yml", Qt::CaseInsensitive)) open_python_cad_file(toks[1], toks.size() >= 3 ? toks[2] : QString(), toks.size() >= 4 ? toks[3] : QString());
     else open_cad_file(toks[1], toks.size() >= 4 ? toks[3] : (toks.size() >= 3 ? toks[2] : QString()));
     return;
   }
@@ -311,11 +312,12 @@ void MainWindow::execute_command(const QString& raw, bool from_console) {
       finish_sync(true, "Cleared all local mesh size overrides.");
       return;
     }
-    if (toks.size() >= 5 && (toks[1].toLower() == "vol" || toks[1].toLower() == "surf")) {
+    if (toks.size() >= 5 && (toks[1].toLower() == "vol" || toks[1].toLower() == "surf" || toks[1].toLower() == "curve")) {
       const std::uint32_t id = toks[2].toUInt();
       const double mn = toks[3].toDouble(), mx = toks[4].toDouble();
       if (toks[1].toLower() == "vol") project_.set_volume_mesh_size(id, mn, mx);
-      else project_.set_surface_mesh_size(id, mn, mx);
+      else if (toks[1].toLower() == "surf") project_.set_surface_mesh_size(id, mn, mx);
+      else project_.set_curve_mesh_size(id, mn, mx);
       on_settings_changed(pipeline_state_, StepId::Facet);
       mark_dirty(); refresh_snapshot(); refresh_fem_views();
       finish_sync(true, QString("Set local mesh size on %1 #%2 (min=%3, max=%4).")

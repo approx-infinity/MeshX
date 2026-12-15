@@ -77,7 +77,7 @@ FemPipelinePanel::FemPipelinePanel(QWidget* parent) : QWidget(parent) {
   source_unit_cb_ = new QComboBox(cards_[0]);
   configure_compact_combo(source_unit_cb_);
   source_unit_cb_->addItem("Auto (from file)", "");
-  source_unit_cb_->addItem("cm (1:1 — Paramak / DAGMC)", "cm");
+  source_unit_cb_->addItem("cm (1:1 — Paramak / ParaStell / DAGMC)", "cm");
   source_unit_cb_->addItem("mm (×0.1 → cm)", "mm");
   source_unit_cb_->addItem("m (×100 → cm)", "m");
   source_unit_cb_->addItem("in (×2.54 → cm)", "in");

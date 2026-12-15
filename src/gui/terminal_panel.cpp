@@ -19,6 +19,8 @@
 #include <QStandardPaths>
 #include <QVBoxLayout>
 
+#include "meshx/gui/vscode_bridge.hpp"
+
 namespace meshx::gui {
 namespace {
 
@@ -179,33 +181,11 @@ void TerminalPanel::start_command(const QString& program, const QStringList& arg
 }
 
 QString TerminalPanel::resolve_mcp_server_script() const {
-  const QStringList roots{QDir::currentPath(), QCoreApplication::applicationDirPath()};
-  for (const QString& start : roots) {
-    QDir d(start);
-    for (int depth = 0; depth < 6; ++depth) {
-      const QString cand = d.filePath(QStringLiteral("python/meshx/mcp_server.py"));
-      if (QFileInfo::exists(cand)) return QFileInfo(cand).absoluteFilePath();
-      if (!d.cdUp()) break;
-    }
-  }
-  return QStringLiteral("meshx-mcp");
+  return meshx::gui::resolve_mcp_server_script();
 }
 
 QString TerminalPanel::resolve_meshx_lib() const {
-  const QStringList roots{QCoreApplication::applicationDirPath(), QDir::currentPath()};
-  for (const QString& start : roots) {
-    QDir d(start);
-    for (int depth = 0; depth < 6; ++depth) {
-      for (const QString& rel : {QStringLiteral("libmeshx_c.so"),
-                                 QStringLiteral("build/gui/libmeshx_c.so"),
-                                 QStringLiteral("build/libmeshx_c.so")}) {
-        const QString cand = d.filePath(rel);
-        if (QFileInfo::exists(cand)) return QFileInfo(cand).absoluteFilePath();
-      }
-      if (!d.cdUp()) break;
-    }
-  }
-  return {};
+  return meshx::gui::resolve_meshx_lib();
 }
 
 QString TerminalPanel::runtime_bin_dir() const { return ensure_runtime_bin_dir(); }
@@ -405,20 +385,8 @@ void TerminalPanel::launch_agent(const QString& agent_id) {
 }
 
 bool TerminalPanel::sync_cli_mcp_configs(QString* err_out) const {
-  QProcess p;
-  p.setProcessEnvironment(build_env());
-  QStringList args{QStringLiteral("-m"), QStringLiteral("meshx.cli_setup")};
-  const QString script = resolve_mcp_server_script();
-  const QString lib = resolve_meshx_lib();
-  if (script != QLatin1String("meshx-mcp")) args << QStringLiteral("--mcp-script") << script;
-  if (!lib.isEmpty()) args << QStringLiteral("--lib-path") << lib;
-  p.start(QStringLiteral("python3"), args);
-  p.waitForFinished(5000);
-  if (p.exitCode() != 0) {
-    if (err_out) *err_out = QString::fromUtf8(p.readAllStandardError());
-    return false;
-  }
-  return true;
+  return meshx::gui::sync_cli_mcp_configs(
+      resolve_mcp_server_script(), resolve_meshx_lib(), QStringLiteral("python3"), err_out);
 }
 
 void TerminalPanel::update_status() {

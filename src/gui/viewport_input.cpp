@@ -16,19 +16,21 @@
 namespace meshx::gui {
 
 void ViewportWidget::set_selected_volumes(const std::set<std::uint32_t>& vols) {
-  if (selected_volumes_ == vols && selected_surface_ == 0 && selected_surfaces_.empty() && highlighted_node_points_.empty()) return;
+  if (selected_volumes_ == vols && selected_surface_ == 0 && selected_surfaces_.empty() &&
+      highlighted_node_points_.empty() && selected_edge_ == 0) return;
   selected_volumes_ = vols;
   selected_surface_ = 0; selected_surfaces_.clear(); highlighted_node_points_.clear();
-  recolor_mesh_vertices();
-  update();
+  if (selected_edge_ != 0) { selected_edge_ = 0; sel_edge_dirty_ = true; }
+  recolor_mesh_vertices(); update();
 }
 
 void ViewportWidget::set_selected_surface(std::uint32_t surf_id) {
-  if (selected_surface_ == surf_id && selected_surfaces_.empty() && highlighted_node_points_.empty()) return;
+  if (selected_surface_ == surf_id && selected_surfaces_.empty() &&
+      highlighted_node_points_.empty() && selected_edge_ == 0) return;
   selected_surface_ = surf_id;
   selected_volumes_.clear(); selected_surfaces_.clear(); highlighted_node_points_.clear();
-  recolor_mesh_vertices();
-  update();
+  if (selected_edge_ != 0) { selected_edge_ = 0; sel_edge_dirty_ = true; }
+  recolor_mesh_vertices(); update();
 }
 
 void ViewportWidget::set_pick_mode(PickMode mode) {
@@ -36,7 +38,7 @@ void ViewportWidget::set_pick_mode(PickMode mode) {
   measure_hover_valid_ = false;
   grid_dirty_ = true;
   if (left_tb_) left_tb_->set_pick_mode(static_cast<int>(mode));
-  const bool cross = (mode == PickMode::Measure || static_cast<int>(mode) >= 3);
+  const bool cross = (mode == PickMode::Measure || is_region_pick_mode(mode));
   setCursor(cross ? Qt::CrossCursor : Qt::ArrowCursor);
   paint_dragging_ = false; lasso_dragging_ = false; lasso_points_.clear();
   update();
@@ -319,7 +321,7 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* event) {
     camera_.orbit(static_cast<float>(delta.x()), static_cast<float>(delta.y()));
     update();
   } else if (event->buttons() & Qt::RightButton) {
-    if (static_cast<int>(pick_mode_) >= 3 && (event->modifiers() & Qt::ShiftModifier) == 0)
+    if (is_region_pick_mode(pick_mode_) && (event->modifiers() & Qt::ShiftModifier) == 0)
       camera_.orbit(static_cast<float>(delta.x()), static_cast<float>(delta.y()));
     else camera_.pan(static_cast<float>(delta.x()), static_cast<float>(delta.y()));
     update();
@@ -330,7 +332,7 @@ void ViewportWidget::mouseMoveEvent(QMouseEvent* event) {
     const bool over_vc = hit_test_view_cube(event->pos(), size(), camera_.view_matrix()).has_value();
     if (over_vc) { setCursor(Qt::PointingHandCursor); update(); return; }
     if (hit_test_clip_gizmo(event->pos())) setCursor(Qt::OpenHandCursor);
-    else setCursor((pick_mode_ == PickMode::Measure || static_cast<int>(pick_mode_) >= 3) ? Qt::CrossCursor : Qt::ArrowCursor);
+    else setCursor((pick_mode_ == PickMode::Measure || is_region_pick_mode(pick_mode_)) ? Qt::CrossCursor : Qt::ArrowCursor);
     if (pick_mode_ == PickMode::Measure) {
       Vec3 pt;
       measure_hover_valid_ = pick_measure_point(event->pos(), (event->modifiers() & Qt::ShiftModifier) != 0, pt);
@@ -391,18 +393,20 @@ void ViewportWidget::mouseReleaseEvent(QMouseEvent* event) {
     if (pick_mode_ == PickMode::Measure) {
       Vec3 pt;
       if (pick_measure_point(event->pos(), (event->modifiers() & Qt::ShiftModifier) != 0, pt)) {
-        if (measure_stage_ == 0 || measure_stage_ == 2) {
-          measure_p1_ = pt;
-          measure_stage_ = 1;
-        } else {
-          measure_p2_ = pt;
-          measure_stage_ = 2;
-        }
+        if (measure_stage_ == 0 || measure_stage_ == 2) { measure_p1_ = pt; measure_stage_ = 1; }
+        else { measure_p2_ = pt; measure_stage_ = 2; }
         update();
       }
       return;
     }
+    if (pick_mode_ == PickMode::Edge) {
+      const std::uint32_t eid = pick_edge_at(event->pos());
+      set_selected_edge(eid);
+      emit edge_selected(eid);
+      return;
+    }
     const auto hit = pick_at(event->pos());
+    if (selected_edge_ != 0) { selected_edge_ = 0; sel_edge_dirty_ = true; }
     if (pick_mode_ == PickMode::Surface) {
       selected_surface_ = hit.hit ? hit.surface_id : 0;
       selected_volumes_.clear();
@@ -465,6 +469,7 @@ void ViewportWidget::keyPressEvent(QKeyEvent* event) {
     case Qt::Key_F: fit_view(); return;
     case Qt::Key_V: set_pick_mode(PickMode::Volume); emit pick_mode_changed(0); return;
     case Qt::Key_S: set_pick_mode(PickMode::Surface); emit pick_mode_changed(1); return;
+    case Qt::Key_C: set_pick_mode(PickMode::Edge); emit pick_mode_changed(7); return;
     case Qt::Key_M: set_pick_mode(PickMode::Measure); emit pick_mode_changed(2); return;
     case Qt::Key_B: set_pick_mode(PickMode::PaintRegion); emit pick_mode_changed(3); return;
     case Qt::Key_E: set_pick_mode(PickMode::EraseRegion); emit pick_mode_changed(6); return;
@@ -482,7 +487,7 @@ void ViewportWidget::keyPressEvent(QKeyEvent* event) {
     case Qt::Key_I: isolate_selected(); return;
     case Qt::Key_Delete: emit delete_selected_requested(); return;
     case Qt::Key_Escape:
-      if (static_cast<int>(pick_mode_) >= 3 || pick_mode_ == PickMode::Measure) {
+      if (is_region_pick_mode(pick_mode_) || pick_mode_ == PickMode::Measure) {
         set_pick_mode(PickMode::Volume); emit pick_mode_changed(0); return;
       }
       set_selected_volumes({}); emit selection_changed({}); return;

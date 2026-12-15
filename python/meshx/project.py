@@ -156,6 +156,10 @@ def _lib() -> ctypes.CDLL:
         return _LIB
     venv_gmsh = Path(sys.executable).resolve().parent / "gmsh"
     if venv_gmsh.is_file():
+        exe_dir = str(venv_gmsh.parent)
+        path_val = os.environ.get("PATH", "")
+        if exe_dir not in path_val.split(os.pathsep):
+            os.environ["PATH"] = f"{exe_dir}{os.pathsep}{path_val}" if path_val else exe_dir
         os.environ.setdefault("MESHX_GMSH_BIN", str(venv_gmsh))
     lib = ctypes.CDLL(str(_find_library()))
     c_vp = ctypes.c_void_p
@@ -389,7 +393,7 @@ class Project:
         target_name: str | None = None,
         source_unit: str | None = None,
     ) -> dict[str, Any]:
-        """Run a Paramak/CadQuery/build123d Python script and import generated solids."""
+        """Run a ParaStell/Paramak/CadQuery/build123d Python script and import generated solids."""
         rc = self._lib.meshx_import_python_script(
             self._ptr,
             str(script_path).encode(),
@@ -586,6 +590,55 @@ class Project:
             source_unit=source_unit,
             auto_assign_cad_names=auto_assign_cad_names,
         )
+
+    def import_parastell(
+        self,
+        ps_obj: Any,
+        *,
+        material_tags: Sequence[str] | Mapping[str, str] | None = None,
+        source_unit: str | None = None,
+        auto_assign_cad_names: bool = True,
+    ) -> "Project":
+        """Import a ParaStell Stellarator, InVesselBuild, or MagnetSet via in-memory BREP."""
+        return self._import_python_cad(
+            ps_obj,
+            material_tags=material_tags,
+            source_unit=source_unit,
+            auto_assign_cad_names=auto_assign_cad_names,
+        )
+
+    def import_parastell_yaml(
+        self,
+        yaml_path: str | Path,
+        *,
+        python_executable: str | None = None,
+        material_tags: Sequence[str] | Mapping[str, str] | None = None,
+        source_unit: str | None = None,
+        auto_assign_cad_names: bool = True,
+    ) -> "Project":
+        """Load a ParaStell YAML config into this Project (in-process or via ParaStell Python env)."""
+        try:
+            from .parastell_loader import build_stellarator_from_yaml
+
+            stell = build_stellarator_from_yaml(yaml_path)
+            return self.import_parastell(
+                stell,
+                material_tags=material_tags,
+                source_unit=source_unit,
+                auto_assign_cad_names=auto_assign_cad_names,
+            )
+        except ImportError:
+            self.import_python_script(
+                yaml_path,
+                python_executable=python_executable,
+                source_unit=source_unit,
+            )
+            if material_tags is not None:
+                if isinstance(material_tags, Mapping):
+                    self.assign_materials(material_tags, overwrite=True)
+                else:
+                    self.assign_materials(list(material_tags), overwrite=True)
+            return self
 
     def heal(self, tolerance: float = 1e-6, unify_faces: bool = False) -> "Project":
         self._check(self._lib.meshx_heal(self._ptr, tolerance, int(unify_faces)))
@@ -1098,6 +1151,42 @@ def from_build123d(
     )
 
 
+def from_parastell(
+    ps_obj: Any,
+    units: str = "cm",
+    *,
+    material_tags: Sequence[str] | Mapping[str, str] | None = None,
+    source_unit: str | None = None,
+    auto_assign_cad_names: bool = True,
+) -> Project:
+    """Create a Project from a ParaStell Stellarator, InVesselBuild, or MagnetSet."""
+    return Project(units=units).import_parastell(
+        ps_obj,
+        material_tags=material_tags,
+        source_unit=source_unit,
+        auto_assign_cad_names=auto_assign_cad_names,
+    )
+
+
+def from_parastell_yaml(
+    yaml_path: str | Path,
+    units: str = "cm",
+    *,
+    python_executable: str | None = None,
+    material_tags: Sequence[str] | Mapping[str, str] | None = None,
+    source_unit: str | None = None,
+    auto_assign_cad_names: bool = True,
+) -> Project:
+    """Create a Project directly from a ParaStell YAML configuration file."""
+    return Project(units=units).import_parastell_yaml(
+        yaml_path,
+        python_executable=python_executable,
+        material_tags=material_tags,
+        source_unit=source_unit,
+        auto_assign_cad_names=auto_assign_cad_names,
+    )
+
+
 def verify_h5m(
     h5m_path: str | Path,
     ray_samples: int = 1000,
@@ -1148,7 +1237,7 @@ def inspect_file(filepath: str | Path) -> dict[str, Any]:
 
 
 def discover_python_cad_envs() -> list[dict[str, Any]]:
-    """Return discovered Python interpreters that have cadquery/paramak/build123d."""
+    """Return discovered Python interpreters with cadquery/paramak/build123d/parastell."""
     p = Project()
     p._check(p._lib.meshx_python_cad_envs_json(p._ptr))
     return list(p._read_json_buf().get("envs") or [])

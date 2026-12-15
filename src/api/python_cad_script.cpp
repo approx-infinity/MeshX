@@ -52,6 +52,29 @@ def _is_paramak_shape(o):
         "paramak" in _mod(o) or hasattr(o, "material_tag")
     )
 
+def _is_parastell_stellarator(o):
+    return (not _is_cq_assembly(o)) and hasattr(o, "invessel_build") and hasattr(o, "magnet_set") and (
+        "parastell" in _mod(o) or hasattr(o, "construct_invessel_build")
+    )
+
+def _is_parastell_invessel(o):
+    return (not _is_cq_assembly(o)) and (not _is_parastell_stellarator(o)) and hasattr(o, "Components") and (
+        hasattr(o, "extract_solids_and_mat_tags")
+    )
+
+def _is_parastell_magnets(o):
+    return (not _is_cq_assembly(o)) and hasattr(o, "coil_solids") and hasattr(o, "all_coil_solids")
+
+def _parastell_color(tag):
+    k = str(tag).lower()
+    if "plasma" in k: return (0.88, 0.25, 0.72)
+    if "sol" in k or "chamber" in k or "vacuum" in k: return (0.55, 0.75, 0.92)
+    if "first" in k or "wall" in k: return (0.62, 0.68, 0.76)
+    if "blanket" in k or "breeder" in k: return (0.18, 0.65, 0.45)
+    if "shield" in k: return (0.28, 0.45, 0.78)
+    if "coil" in k or "magnet" in k or "case" in k or "winding" in k: return (0.82, 0.48, 0.18)
+    return (0.45, 0.58, 0.72)
+
 def _is_b123d(o):
     return (
         not _is_cq_assembly(o)
@@ -119,6 +142,44 @@ entries = []  # (ocp_solid, name, material, color)
 
 def _extract(obj, name="", material="", color=None):
     if obj is None:
+        return
+    if _is_parastell_stellarator(obj):
+        ivb = getattr(obj, "invessel_build", None)
+        mag = getattr(obj, "magnet_set", None)
+        if ivb is None and mag is None:
+            raise RuntimeError("ParaStell Stellarator has no geometry; call construct_invessel_build() or construct_magnets_from_filaments().")
+        if ivb is not None: _extract(ivb, color=color)
+        if mag is not None: _extract(mag, color=color)
+        return
+    if _is_parastell_invessel(obj):
+        if getattr(obj, "use_pydagmc", False) and not getattr(obj, "Components", None):
+            raise RuntimeError("ParaStell InVesselBuild with use_pydagmc=True skips CadQuery solids; use use_pydagmc=False for MeshX.")
+        comps = getattr(obj, "Components", None) or {}
+        rb = getattr(obj, "radial_build", None)
+        rb_map = getattr(rb, "radial_build", None) or {}
+        if isinstance(comps, dict) and comps:
+            for cn, solid_obj in comps.items():
+                meta = rb_map.get(cn, {}) if isinstance(rb_map, dict) else {}
+                mat = (meta.get("mat_tag") if isinstance(meta, dict) else None) or str(cn)
+                _extract(solid_obj, name=str(cn), material=str(mat), color=color or _parastell_color(f"{cn} {mat}"))
+            return
+        solids_list, mat_tags_list = obj.extract_solids_and_mat_tags()
+        for idx, (solid_obj, mat) in enumerate(zip(solids_list, mat_tags_list), start=1):
+            _extract(solid_obj, name=f"invessel_{idx:02d}", material=str(mat), color=color or _parastell_color(mat))
+        return
+    if _is_parastell_magnets(obj):
+        coils = list(getattr(obj, "coil_solids", None) or [])
+        raw_mat = getattr(obj, "mat_tag", None) or material or "magnets"
+        col = color or _parastell_color("magnet")
+        has_pair = isinstance(raw_mat, (list, tuple)) and len(raw_mat) >= 2
+        for idx, item in enumerate(coils, start=1):
+            parts = list(item) if isinstance(item, (list, tuple)) else [item]
+            if len(parts) == 2 and has_pair:
+                _extract(parts[0], name=f"coil_{idx:02d}_case", material=str(raw_mat[0]), color=col)
+                _extract(parts[1], name=f"coil_{idx:02d}_winding", material=str(raw_mat[1]), color=col)
+            else:
+                tag = str(raw_mat[0] if isinstance(raw_mat, (list, tuple)) else raw_mat)
+                for pt in parts: _extract(pt, name=f"coil_{idx:02d}", material=tag, color=col)
         return
     if _is_paramak_reactor(obj):
         if not getattr(obj, "shapes_and_components", None) and hasattr(obj, "create_solids"):
@@ -224,7 +285,8 @@ def _extract(obj, name="", material="", color=None):
 
 def _is_cad_candidate(v):
     return (
-        _is_paramak_reactor(v) or _is_cq_assembly(v) or _is_paramak_shape(v)
+        _is_parastell_stellarator(v) or _is_parastell_invessel(v) or _is_parastell_magnets(v)
+        or _is_paramak_reactor(v) or _is_cq_assembly(v) or _is_paramak_shape(v)
         or _is_cq_workplane(v) or _is_cq_shape(v) or _is_b123d(v)
         or _is_ocp_shape(v) or hasattr(v, "to_cadquery") or hasattr(v, "assembly")
         or hasattr(v, "toCompound")
@@ -248,7 +310,7 @@ else:
         if not k.startswith("_") and not inspect.isclass(v) and not inspect.isfunction(v)
         and not inspect.ismodule(v)
     ]
-    reactors = [(k, v) for k, v in candidates if _is_paramak_reactor(v)]
+    reactors = [(k, v) for k, v in candidates if _is_paramak_reactor(v) or _is_parastell_stellarator(v)]
     assemblies = [(k, v) for k, v in candidates if _is_cq_assembly(v)]
     if reactors:
         k, v = reactors[-1]
@@ -261,7 +323,7 @@ else:
     else:
         named = {k: v for k, v in candidates}
         picked = False
-        for key in ("reactor", "assembly", "assy", "model", "result", "shape", "part", "geom", "solid"):
+        for key in ("stellarator", "reactor", "assembly", "assy", "model", "result", "invessel_build", "magnet_set", "shape", "part", "geom", "solid"):
             if key in named and _is_cad_candidate(named[key]):
                 primary_obj = named[key]
                 _extract(primary_obj, name=getattr(primary_obj, "name", "") or key)

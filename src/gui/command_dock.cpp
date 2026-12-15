@@ -214,7 +214,7 @@ CommandDockWidget::CommandDockWidget(QWidget* parent) : QWidget(parent) {
   btn_run->setProperty("primary", true);
   script_mode_combo_ = new QComboBox(script_page);
   script_mode_combo_->addItem("Auto (Python / CLI)", "auto");
-  script_mode_combo_->addItem("Python CAD (CadQuery / Paramak)", "python");
+  script_mode_combo_->addItem("Python CAD (CadQuery / Paramak / ParaStell)", "python");
   script_mode_combo_->addItem("CLI Commands", "cli");
   auto* btn_open = new QPushButton("Open...", script_page);
   auto* btn_save = new QPushButton("Save...", script_page);
@@ -227,7 +227,7 @@ CommandDockWidget::CommandDockWidget(QWidget* parent) : QWidget(parent) {
   script_editor_ = new QPlainTextEdit(script_page);
   script_editor_->setFont(compact_mono_font());
   script_editor_->setPlaceholderText(
-      "# Enter a Python CAD script (CadQuery / Paramak) OR MeshX CLI commands:\n"
+      "# Enter a Python CAD script (CadQuery / Paramak / ParaStell) OR MeshX CLI commands:\n"
       "#   import cadquery as cq\n"
       "#   result = cq.Workplane(\"XY\").box(10, 10, 10).faces(\">Z\").hole(3)\n"
       "#\n"
@@ -236,7 +236,7 @@ CommandDockWidget::CommandDockWidget(QWidget* parent) : QWidget(parent) {
 
   auto looks_like_python = [](const QString& text) -> bool {
     static const QRegularExpression kPyRe(
-        R"((?:^|\n)\s*(?:import\s+(?:cadquery|paramak|build123d|OCP|math|numpy)\b|from\s+(?:cadquery|paramak|build123d|OCP)\b|def\s+\w+\s*\(|class\s+\w+|show_object\s*\(|\w+\s*=\s*))");
+        R"((?:^|\n)\s*(?:import\s+(?:cadquery|paramak|parastell|build123d|OCP|math|numpy)\b|from\s+(?:cadquery|paramak|parastell|build123d|OCP)\b|def\s+\w+\s*\(|class\s+\w+|show_object\s*\(|\w+\s*=\s*))");
     return kPyRe.match(text).hasMatch();
   };
 
@@ -408,7 +408,7 @@ void CommandDockWidget::trigger_run_script() {
   const QString text = script_editor_->toPlainText();
   if (text.trimmed().isEmpty()) return;
   static const QRegularExpression kPyRe(
-      R"((?:^|\n)\s*(?:import\s+(?:cadquery|paramak|build123d|OCP|math|numpy)\b|from\s+(?:cadquery|paramak|build123d|OCP)\b|def\s+\w+\s*\(|class\s+\w+|show_object\s*\(|\w+\s*=\s*))");
+      R"((?:^|\n)\s*(?:import\s+(?:cadquery|paramak|parastell|build123d|OCP|math|numpy)\b|from\s+(?:cadquery|paramak|parastell|build123d|OCP)\b|def\s+\w+\s*\(|class\s+\w+|show_object\s*\(|\w+\s*=\s*))");
   const QString mode = script_mode();
   if (mode == QStringLiteral("python") ||
       (mode == QStringLiteral("auto") && kPyRe.match(text).hasMatch())) {

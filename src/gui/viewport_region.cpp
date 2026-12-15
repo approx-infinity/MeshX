@@ -443,7 +443,7 @@ bool ViewportWidget::handle_region_mouse_move(QMouseEvent* event) {
     if (lasso_points_.empty() || QLineF(lasso_points_.back(), p).length() > 4.0) { lasso_points_.push_back(p); update(); }
     return true;
   }
-  if (static_cast<int>(pick_mode_) >= 3 && !(event->buttons() & (Qt::LeftButton | Qt::RightButton | Qt::MiddleButton))) {
+  if (is_region_pick_mode(pick_mode_) && !(event->buttons() & (Qt::LeftButton | Qt::RightButton | Qt::MiddleButton))) {
     setCursor(Qt::CrossCursor);
     if (hover_timer_.elapsed() >= 25) {
       hover_timer_.restart();

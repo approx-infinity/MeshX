@@ -26,6 +26,7 @@ enum class IconId {
   Verify,
   PickVolume,
   PickSurface,
+  PickEdge,
   Measure,
   MouseCursor,
   PaintBrush,
@@ -63,6 +64,7 @@ enum class IconId {
   FemMesh,
   FemRefine,
   PoorMarkers,
+  VsCode,
 };
 
 // Render and cache a crisp, multi-DPI vector icon in the requested foreground ink color.

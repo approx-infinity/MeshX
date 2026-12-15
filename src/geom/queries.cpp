@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "meshx/geom/queries.hpp"
 
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
+#include <BRep_Tool.hxx>
+#include <GCPnts_QuasiUniformDeflection.hxx>
+#include <GCPnts_UniformAbscissa.hxx>
 #include <TopExp_Explorer.hxx>
 #include <gp_Pnt.hxx>
 
@@ -196,6 +200,60 @@ std::vector<VolumeId> select_volumes_by_color(const Model& model,
         std::abs(v.color.g - color.g) <= tol &&
         std::abs(v.color.b - color.b) <= tol) {
       out.push_back(v.id);
+    }
+  }
+  return out;
+}
+
+std::vector<CurveSegment> discretize_curves(const Model& model,
+                                            double deflection,
+                                            std::size_t max_segments_per_curve) {
+  std::vector<CurveSegment> out;
+  if (model.empty()) {
+    return out;
+  }
+  const double clamped_segs =
+      static_cast<double>(std::max<std::size_t>(1, max_segments_per_curve));
+  const double model_def =
+      (deflection > 0.0) ? deflection : std::max(1e-4, model.bbox().diagonal() * 0.002);
+
+  for (const CurveInfo& c : model.curves()) {
+    const TopoDS_Edge edge = model.edge_shape(c.id);
+    if (edge.IsNull() || BRep_Tool::Degenerated(edge)) {
+      continue;
+    }
+    try {
+      const BRepAdaptor_Curve adaptor(edge);
+      const double u0 = adaptor.FirstParameter();
+      const double u1 = adaptor.LastParameter();
+      const double local_def =
+          std::max(1e-5, std::min(model_def, std::max(c.length, 1e-4) * 0.01));
+      std::vector<Vec3> pts;
+      GCPnts_QuasiUniformDeflection algo(adaptor, local_def, u0, u1);
+      if (algo.IsDone() && algo.NbPoints() >= 2) {
+        const int n = algo.NbPoints();
+        const std::size_t step =
+            static_cast<std::size_t>(std::max(1, static_cast<int>(std::ceil(
+                static_cast<double>(n - 1) / clamped_segs))));
+        for (int i = 1; i <= n; i += static_cast<int>(step)) {
+          const gp_Pnt p = algo.Value(i);
+          pts.push_back({p.X(), p.Y(), p.Z()});
+        }
+        if ((n - 1) % static_cast<int>(step) != 0) {
+          const gp_Pnt p = algo.Value(n);
+          pts.push_back({p.X(), p.Y(), p.Z()});
+        }
+      } else {
+        const gp_Pnt p0 = adaptor.Value(u0);
+        const gp_Pnt p1 = adaptor.Value(u1);
+        pts.push_back({p0.X(), p0.Y(), p0.Z()});
+        pts.push_back({p1.X(), p1.Y(), p1.Z()});
+      }
+      for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+        out.push_back(CurveSegment{c.id, pts[i], pts[i + 1]});
+      }
+    } catch (...) {
+      continue;
     }
   }
   return out;

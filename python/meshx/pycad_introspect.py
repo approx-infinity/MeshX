@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Introspect installed Paramak / CadQuery / build123d Python APIs for AI agents."""
+"""Introspect installed Paramak / ParaStell / CadQuery / build123d Python APIs for AI agents."""
 
 from __future__ import annotations
 
@@ -17,7 +17,10 @@ from .project import Project, discover_python_cad_envs
 
 _MOD_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
 _EXPORT_CALL_RE = re.compile(
-    r"(?:\.export_step\s*\(|exporters\.export\s*\(|\.(?:save|to_step|write_step|export_stl)\s*\()"
+    r"(?:\.(?:export_step|export_stl|export_invessel_build_step|export_magnets_step|"
+    r"export_cubit_dagmc|export_cad_to_dagmc|export_pydagmc_model|export_cub5|"
+    r"export_source_mesh|export_invessel_build_mesh_[a-z]+|export_magnet_mesh_[a-z]+|"
+    r"save|to_step|write_step)\s*\(|exporters\.export\s*\()"
 )
 
 _PROBE_SCRIPT = """
@@ -29,6 +32,8 @@ mod = importlib.import_module(mod_name)
 _PRIORITY = {
     "tokamak_from_plasma", "ball_reactor", "tokamak", "spherical_tokamak", "submersion_tokamak",
     "center_column_shield_cylinder", "layertype", "reactor",
+    "stellarator", "invesselbuild", "radialbuild", "magnetsetfromfilaments",
+    "magnetsetfromgeometry", "sourcemesh", "vmecsurface",
     "workplane", "assembly", "importers", "solid", "part", "compound", "box", "cylinder",
 }
 pub = sorted(
@@ -76,6 +81,10 @@ def _pick_python(module_name: str, python_executable: str | None) -> tuple[str, 
     if root == "paramak":
         for e in envs:
             if e.get("has_paramak"):
+                return str(e["python_path"]), envs
+    elif root == "parastell":
+        for e in envs:
+            if e.get("has_parastell"):
                 return str(e["python_path"]), envs
     elif root == "cadquery":
         for e in envs:
@@ -151,6 +160,31 @@ Rules:
 - Always assign to `result = ...` and NEVER call `.export_step()` or `cq.exporters.export()`.
 - Always validate your script with `meshx_validate_python_script` BEFORE proposing `meshx_gui_set_script` to the user."""
 
+_PARASTELL_COOKBOOK = """Verified ParaStell Stellarator Pattern for MeshX:
+```python
+import numpy as np
+import parastell
+
+stellarator = parastell.Stellarator("wout_vmec.nc")
+toroidal_angles = np.linspace(0.0, 90.0, 5)
+poloidal_angles = np.linspace(0.0, 360.0, 17)
+radial_build = {
+    "first_wall": {"thickness_matrix": np.full((5, 17), 5.0), "mat_tag": "tungsten"},
+    "blanket": {"thickness_matrix": np.full((5, 17), 40.0), "mat_tag": "Li4SiO4"},
+    "shield": {"thickness_matrix": np.full((5, 17), 25.0), "mat_tag": "steel"},
+}
+stellarator.construct_invessel_build(
+    toroidal_angles, poloidal_angles, wall_s=1.1, radial_build=radial_build, repeat=0
+)
+# Optional magnet coils:
+# stellarator.construct_magnets_from_filaments("coils.txt", width=20.0, thickness=25.0, toroidal_extent=90.0)
+result = stellarator
+```
+Rules:
+- Keep `use_pydagmc=False` (default) so ParaStell builds CadQuery solids that MeshX extracts in memory.
+- Thicknesses and coil cross-sections are in `cm` (matching MeshX's working units).
+- Assign final model to `result = stellarator` and NEVER call `.export_cubit_dagmc()`, `.export_cad_to_dagmc()`, or `.export_*_step()` unless explicitly asked."""
+
 _CADQUERY_COOKBOOK = """Verified CadQuery / build123d Pattern for MeshX:
 ```python
 import cadquery as cq
@@ -178,6 +212,8 @@ _FEM_COOKBOOK = """Verified FEM / Exodus II Pipeline Steps:
 def get_domain_cookbook(topic: str = "paramak") -> str:
     """Return a concise, verified MeshX recipe for a domain topic."""
     t = str(topic or "").strip().lower()
+    if any(k in t for k in ("parastell", "stellarator", "vmec")):
+        return _PARASTELL_COOKBOOK
     if any(k in t for k in ("tokamak", "paramak", "plasma", "reactor", "fusion")):
         return _PARAMAK_COOKBOOK
     if any(k in t for k in ("fem", "exodus", "tet", "sideset", "nodeset", "block", "gmsh")):
@@ -259,8 +295,69 @@ def render_paramak_tokamak_script(
     return "\n".join(lines) + "\n"
 
 
+def render_parastell_stellarator_script(
+    *,
+    vmec_file: str = "wout_vmec.nc",
+    toroidal_extent: float = 90.0,
+    num_toroidal: int = 5,
+    num_poloidal: int = 17,
+    wall_s: float = 1.1,
+    repeat: int = 0,
+    num_ribs: int = 21,
+    num_rib_pts: int = 31,
+    first_wall_cm: float = 5.0,
+    blanket_cm: float = 40.0,
+    shield_cm: float = 25.0,
+    coils_file: str | None = None,
+    coil_width_cm: float = 20.0,
+    coil_thickness_cm: float = 25.0,
+    case_thickness_cm: float = 0.0,
+) -> str:
+    """Build a verified `parastell.Stellarator` script ready for MeshX."""
+    lines = [
+        "# SPDX-License-Identifier: BSD-3-Clause",
+        "import importlib",
+        "import numpy as np",
+        "import parastell",
+        "if not hasattr(parastell, 'Stellarator'):",
+        "    parastell.Stellarator = importlib.import_module('parastell.parastell').Stellarator",
+        "",
+        f"stellarator = parastell.Stellarator({vmec_file!r})",
+        f"toroidal_angles = np.linspace(0.0, {float(toroidal_extent):g}, {int(num_toroidal)})",
+        f"poloidal_angles = np.linspace(0.0, 360.0, {int(num_poloidal)})",
+        "radial_build = {",
+        f'    "first_wall": {{"thickness_matrix": np.full(({int(num_toroidal)}, {int(num_poloidal)}), {float(first_wall_cm):g}), "mat_tag": "tungsten"}},',
+        f'    "blanket": {{"thickness_matrix": np.full(({int(num_toroidal)}, {int(num_poloidal)}), {float(blanket_cm):g}), "mat_tag": "Li4SiO4"}},',
+        f'    "shield": {{"thickness_matrix": np.full(({int(num_toroidal)}, {int(num_poloidal)}), {float(shield_cm):g}), "mat_tag": "steel"}},',
+        "}",
+        "stellarator.construct_invessel_build(",
+        "    toroidal_angles,",
+        "    poloidal_angles,",
+        f"    wall_s={float(wall_s):g},",
+        "    radial_build=radial_build,",
+        f"    repeat={int(repeat)},",
+        f"    num_ribs={int(num_ribs)},",
+        f"    num_rib_pts={int(num_rib_pts)},",
+        ")",
+    ]
+    if coils_file:
+        lines.extend([
+            "stellarator.construct_magnets_from_filaments(",
+            f"    {coils_file!r},",
+            f"    width={float(coil_width_cm):g},",
+            f"    thickness={float(coil_thickness_cm):g},",
+            f"    toroidal_extent={float(toroidal_extent):g},",
+            f"    case_thickness={float(case_thickness_cm):g},",
+            ")",
+        ])
+    lines.append("result = stellarator")
+    return "\n".join(lines) + "\n"
+
+
 def _detect_script_module(code: str) -> str:
     lower = code.lower()
+    if "parastell" in lower:
+        return "parastell"
     if "paramak" in lower:
         return "paramak"
     if "build123d" in lower:
@@ -273,6 +370,13 @@ def _detect_script_module(code: str) -> str:
 def _error_hint(err: str, code: str) -> str:
     low_err = err.lower()
     low_code = code.lower()
+    if "parastell" in low_code:
+        if "no constructed geometry" in low_err or "has no geometry" in low_err or "use_pydagmc" in low_err:
+            return (
+                "Call `stellarator.construct_invessel_build(...)` and/or "
+                "`stellarator.construct_magnets_from_filaments(...)` with `use_pydagmc=False`, "
+                "and assign `result = stellarator`."
+            )
     if "tokamak" in low_code or "paramak" in low_code:
         if (
             "has no attribute" in low_err

@@ -33,6 +33,7 @@ nb_execution_show_tb = True
 templates_path = ["_templates"]
 exclude_patterns = [
     "_build",
+    "_generated/**",
     "Thumbs.db",
     ".DS_Store",
     "adr/**",

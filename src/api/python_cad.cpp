@@ -41,6 +41,60 @@ bool is_exec_file(const std::filesystem::path& p) {
   return !p.empty() && std::filesystem::is_regular_file(p, ec) && ::access(p.c_str(), X_OK) == 0;
 }
 
+bool has_yaml_ext(const std::filesystem::path& p) {
+  std::string ext = p.extension().string();
+  std::transform(ext.begin(), ext.end(), ext.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return ext == ".yaml" || ext == ".yml";
+}
+
+std::string json_escape_str(std::string_view s) {
+  std::string out = "\"";
+  for (unsigned char c : s) {
+    if (c == '\\') out += "\\\\";
+    else if (c == '"') out += "\\\"";
+    else if (c == '\n') out += "\\n";
+    else out.push_back(static_cast<char>(c));
+  }
+  out.push_back('"');
+  return out;
+}
+
+std::string build_parastell_yaml_loader_py(const std::string& yaml_abs_path) {
+  return "import importlib\nfrom pathlib import Path\nimport yaml\nimport parastell\n"
+         "if not hasattr(parastell, 'Stellarator'):\n"
+         "    parastell.Stellarator = importlib.import_module('parastell.parastell').Stellarator\n"
+         "_cfg = Path(" + json_escape_str(yaml_abs_path) + ")\n"
+         "_dir = _cfg.parent\n"
+         "_data = yaml.safe_load(_cfg.read_text(encoding='utf-8')) or {}\n"
+         "if not isinstance(_data, dict) or not _data.get('vmec_file'):\n"
+         "    raise RuntimeError('ParaStell YAML must define vmec_file')\n"
+         "def _res(v):\n"
+         "    p = Path(str(v))\n"
+         "    return str((_dir / p).resolve()) if not p.is_absolute() else str(p)\n"
+         "stellarator = parastell.Stellarator(_res(_data['vmec_file']))\n"
+         "_ivb = _data.get('invessel_build')\n"
+         "if isinstance(_ivb, dict) and _ivb:\n"
+         "    _kw = dict(_ivb)\n"
+         "    if _kw.get('scale') not in (None, 100, 100.0):\n"
+         "        print(f\"[parastell_yaml] Note: invessel_build.scale={_kw.get('scale')}\")\n"
+         "    _kw['use_pydagmc'] = False\n"
+         "    if not _kw.get('split_chamber'):\n"
+         "        _kw.pop('plasma_mat_tag', None)\n"
+         "        _kw.pop('sol_mat_tag', None)\n"
+         "    stellarator.construct_invessel_build(**_kw)\n"
+         "_mc = _data.get('magnet_coils')\n"
+         "if isinstance(_mc, dict) and _mc:\n"
+         "    _mkw = dict(_mc)\n"
+         "    if _mkw.get('coils_file'):\n"
+         "        _mkw['coils_file'] = _res(_mkw['coils_file'])\n"
+         "        stellarator.construct_magnets_from_filaments(**_mkw)\n"
+         "    elif _mkw.get('geometry_file'):\n"
+         "        _mkw['geometry_file'] = _res(_mkw['geometry_file'])\n"
+         "        stellarator.add_magnets_from_geometry(**_mkw)\n"
+         "result = stellarator\n";
+}
+
 std::vector<std::string> split_pipe(const std::string& line) {
   std::vector<std::string> parts;
   std::size_t start = 0;
@@ -115,7 +169,7 @@ Status run_python_args(const std::string& py_bin,
 const char* kProbeCode =
     "import importlib.util, sys\n"
     "h = lambda n: 1 if importlib.util.find_spec(n) is not None else 0\n"
-    "print(f'MESHX_PROBE|{sys.version.split()[0]}|{h(\"cadquery\")}|{h(\"paramak\")}|{h(\"build123d\")}')\n";
+    "print(f'MESHX_PROBE|{sys.version.split()[0]}|{h(\"cadquery\")}|{h(\"paramak\")}|{h(\"build123d\")}|{h(\"parastell\")}')\n";
 
 }  // namespace
 
@@ -143,6 +197,7 @@ PythonCadEnv inspect_cad_python_env(std::string_view python_executable,
         env.has_cadquery = (f[2] == "1");
         env.has_paramak = (f[3] == "1");
         env.has_build123d = (f[4] == "1");
+        if (f.size() >= 6) env.has_parastell = (f[5] == "1");
       }
       break;
     }
@@ -215,7 +270,8 @@ std::vector<PythonCadEnv> discover_cad_python_envs(std::string_view extra_hint) 
 
 std::string find_best_cad_python(std::string_view hint,
                                  bool prefer_paramak,
-                                 std::string_view work_dir) {
+                                 std::string_view work_dir,
+                                 bool prefer_parastell) {
   if (!hint.empty()) {
     PythonCadEnv env = inspect_cad_python_env(hint, work_dir);
     if (env.usable()) return env.python_path;
@@ -225,7 +281,7 @@ std::string find_best_cad_python(std::string_view hint,
   int best_score = 0;
   std::string best_path;
   for (const auto& e : envs) {
-    const int sc = e.capability_score(prefer_paramak);
+    const int sc = e.capability_score(prefer_paramak, prefer_parastell);
     if (sc > best_score) {
       best_score = sc;
       best_path = e.python_path;
@@ -243,35 +299,47 @@ Status import_python_cad_script(Project& project,
     return Status::err(ErrorCode::IoError, "Python script not found: " + opts.script_path);
   }
 
+  const bool is_yaml = has_yaml_ext(script_p);
+  if (is_yaml && !is_parastell_yaml_config(opts.script_path)) {
+    return Status::err(
+        ErrorCode::InvalidArgument,
+        "YAML file is not a ParaStell configuration (run MeshX pipeline recipes with 'meshx run').");
+  }
+
   bool mentions_paramak = false;
-  {
+  bool mentions_parastell = is_yaml;
+  if (!is_yaml) {
     std::ifstream sin(script_p);
     std::string line;
     while (std::getline(sin, line)) {
-      if (line.find("paramak") != std::string::npos) {
-        mentions_paramak = true;
-        break;
-      }
+      if (line.find("paramak") != std::string::npos) mentions_paramak = true;
+      if (line.find("parastell") != std::string::npos) mentions_parastell = true;
     }
   }
 
   const std::string script_dir = script_p.parent_path().string();
-  const std::string py_bin =
-      find_best_cad_python(opts.python_executable, mentions_paramak, script_dir);
+  const std::string py_bin = find_best_cad_python(
+      opts.python_executable, mentions_paramak, script_dir, mentions_parastell);
   if (py_bin.empty()) {
     return Status::err(
         ErrorCode::InternalError,
-        "No Python environment with CadQuery / Paramak / build123d was found. "
-        "Install cadquery/paramak in Conda/venv and configure it in Edit -> Preferences -> Python CAD "
+        "No Python environment with CadQuery / Paramak / ParaStell / build123d was found. "
+        "Install cadquery/paramak/parastell in Conda/venv and configure it in Edit -> Preferences -> Python CAD "
         "(or set MESHX_CAD_PYTHON).");
   }
-  if (mentions_paramak) {
+  if (mentions_paramak || mentions_parastell) {
     const PythonCadEnv env = inspect_cad_python_env(py_bin, script_dir);
-    if (!env.has_paramak) {
+    if (mentions_paramak && !env.has_paramak) {
       return Status::err(
           ErrorCode::InternalError,
           "Script imports 'paramak', but selected Python (" + py_bin +
               ") does not have paramak installed.");
+    }
+    if (mentions_parastell && !env.has_parastell) {
+      return Status::err(
+          ErrorCode::InternalError,
+          "Script imports 'parastell', but selected Python (" + py_bin +
+              ") does not have parastell installed.");
     }
   }
 
@@ -293,7 +361,14 @@ Status import_python_cad_script(Project& project,
 
   std::string raw_log;
   const fs::path abs_script = fs::weakly_canonical(script_p, ec);
-  const std::string script_arg = ec ? opts.script_path : abs_script.string();
+  std::string script_arg = ec ? opts.script_path : abs_script.string();
+  if (is_yaml) {
+    const fs::path yaml_wrapper = tmp.dir / "load_parastell_yaml.py";
+    std::ofstream wout(yaml_wrapper);
+    if (!wout) return Status::err(ErrorCode::IoError, "Failed to write ParaStell YAML loader");
+    wout << build_parastell_yaml_loader_py(script_arg);
+    script_arg = yaml_wrapper.string();
+  }
   const Status rst = run_python_args(
       py_bin, script_p.parent_path(),
       {helper_py.string(), script_arg, tmp.dir.string(), opts.target_name},
@@ -355,6 +430,26 @@ Status import_python_cad_script(Project& project,
   project.assign_from_cad_names();
   if (opts.progress) opts.progress(1.0, "Python CAD import complete");
   return Status::ok();
+}
+
+bool is_parastell_yaml_config(std::string_view filepath) {
+  std::ifstream in{std::string(filepath)};
+  if (!in) return false;
+  bool has_vmec = false, has_ivb = false, has_mag = false;
+  bool has_input = false, has_output = false;
+  std::string line;
+  while (std::getline(in, line)) {
+    const std::size_t first = line.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos || line[first] == '#' || first > 0) continue;
+    const std::string_view key_line(line.data() + first, line.size() - first);
+    if (key_line.rfind("vmec_file:", 0) == 0) has_vmec = true;
+    else if (key_line.rfind("invessel_build:", 0) == 0) has_ivb = true;
+    else if (key_line.rfind("magnet_coils:", 0) == 0) has_mag = true;
+    else if (key_line.rfind("input:", 0) == 0) has_input = true;
+    else if (key_line.rfind("output:", 0) == 0 || key_line.rfind("output_exo:", 0) == 0) has_output = true;
+  }
+  if (has_input && has_output) return false;
+  return has_vmec || has_ivb || has_mag;
 }
 
 }  // namespace meshx::api

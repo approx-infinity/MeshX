@@ -203,6 +203,115 @@ MESHX_TEST("Python CAD script import (Paramak/CadQuery bridge, units, materials,
   fs::remove_all(work);
 }
 
+MESHX_TEST("Python CAD script import (ParaStell Stellarator/InVesselBuild/MagnetSet)") {
+  namespace fs = std::filesystem;
+  const fs::path work = fs::temp_directory_path() / "meshx_parastell_unit_test";
+  fs::remove_all(work);
+  fs::create_directories(work / "OCP");
+
+  TopoDS_Shape s1 = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 10, 10, 10).Shape();
+  TopoDS_Shape s2 = BRepPrimAPI_MakeBox(gp_Pnt(10, 0, 0), 10, 10, 10).Shape();
+  auto to_brep = [](const TopoDS_Shape& sh) {
+    std::ostringstream oss;
+    BRepTools::Write(sh, oss);
+    return oss.str();
+  };
+  {
+    BRep_Builder b; TopoDS_Compound comp; b.MakeCompound(comp); b.Add(comp, s1); b.Add(comp, s2);
+    std::ofstream cb(work / "comp.brep"); cb << to_brep(comp);
+  }
+  {
+    std::ofstream ocp_init(work / "OCP" / "__init__.py"); ocp_init << "";
+    std::ofstream ocp_bt(work / "OCP" / "BRepTools.py");
+    ocp_bt << "from pathlib import Path\nclass BRepTools:\n    @staticmethod\n"
+              "    def Write_s(comp, path):\n"
+              "        Path(path).write_bytes((Path(__file__).resolve().parents[1] / 'comp.brep').read_bytes())\n"
+              "        return True\n";
+    std::ofstream ocp_b(work / "OCP" / "BRep.py");
+    ocp_b << "class BRep_Builder:\n    def MakeCompound(self, c): pass\n    def Add(self, c, s): pass\n";
+    std::ofstream ocp_t(work / "OCP" / "TopoDS.py");
+    ocp_t << "class TopoDS_Compound: pass\n";
+
+    std::ofstream cq_py(work / "cadquery.py");
+    cq_py << "class Shape:\n    def __init__(self, idx): self.wrapped = idx\n"
+             "    def Solids(self): return [self]\n";
+    std::ofstream ps_py(work / "parastell.py");
+    ps_py << "import cadquery\n"
+             "class _RB:\n"
+             "    def __init__(self): self.radial_build = {'first_wall': {'mat_tag': 'tungsten'}}\n"
+             "class _IVB:\n"
+             "    def __init__(self):\n"
+             "        self.use_pydagmc = False; self.radial_build = _RB()\n"
+             "        self.Components = {'first_wall': cadquery.Shape(1)}\n"
+             "    def extract_solids_and_mat_tags(self): return [self.Components['first_wall']], ['tungsten']\n"
+             "class _Mag:\n"
+             "    def __init__(self):\n"
+             "        self.mat_tag = 'copper'\n"
+             "        self.coil_solids = [[cadquery.Shape(2)]]\n"
+             "        self.all_coil_solids = [self.coil_solids[0][0]]\n"
+             "class Stellarator:\n"
+             "    def __init__(self, vmec):\n"
+             "        self.invessel_build = _IVB(); self.magnet_set = _Mag()\n"
+             "    def construct_invessel_build(self, *a, **k): pass\n";
+    std::ofstream script(work / "stellarator_model.py");
+    script << "import parastell\nresult = parastell.Stellarator('w.nc')\nprint('built stell')\n";
+  }
+
+  const char* py_exe = "/usr/bin/python3";
+  const PythonCadEnv probed = inspect_cad_python_env(py_exe, work.string());
+  MESHX_CHECK(probed.has_parastell);
+  MESHX_CHECK(probed.capability_score(false, true) > probed.capability_score(false, false));
+
+  Project p;
+  std::string log;
+  MESHX_REQUIRE(p.import_python_script((work / "stellarator_model.py").string(), py_exe, "", "cm", {}, {}, &log).is_ok());
+  MESHX_CHECK(log.find("built stell") != std::string::npos);
+  MESHX_REQUIRE(p.volumes().size() == 2);
+  MESHX_CHECK(p.volumes()[0].name == "first_wall");
+  MESHX_CHECK(p.volumes()[0].material == "tungsten");
+  MESHX_CHECK(p.volumes()[1].name == "coil_01");
+  MESHX_CHECK(p.volumes()[1].material == "copper");
+
+  MESHX_REQUIRE(p.imprint().is_ok());
+  MESHX_REQUIRE(p.facet(0.02, 15.0).is_ok());
+  auto v = p.verify(400, 100, true);
+  MESHX_REQUIRE(v.is_ok());
+  MESHX_CHECK(v.value().passed);
+  MESHX_CHECK(v.value().watertight);
+
+  // Also verify Phase 5 ParaStell YAML config vs MeshX recipe disambiguation.
+  {
+    {
+      std::ofstream r_yaml(work / "recipe.yaml");
+      r_yaml << "workbench: dagmc\ninput: model.step\noutput: out.h5m\n";
+    }
+    MESHX_CHECK(!is_parastell_yaml_config((work / "recipe.yaml").string()));
+    Project p_rec;
+    MESHX_CHECK(p_rec.import_cad((work / "recipe.yaml").string()).is_err());
+
+    {
+      std::ofstream ps_yaml(work / "stell.yaml");
+      ps_yaml << "vmec_file: sub/wout_test.nc\n"
+                 "invessel_build:\n"
+                 "  toroidal_angles: [0.0, 90.0]\n"
+                 "  poloidal_angles: [0.0, 360.0]\n"
+                 "  wall_s: 1.08\n"
+                 "  radial_build:\n"
+                 "    first_wall:\n"
+                 "      thickness_matrix: [[5, 5], [5, 5]]\n"
+                 "  use_pydagmc: True\n"
+                 "magnet_coils:\n"
+                 "  coils_file: coils.txt\n"
+                 "  width: 20.0\n"
+                 "  thickness: 25.0\n"
+                 "  toroidal_extent: 90.0\n";
+    }
+    MESHX_CHECK(is_parastell_yaml_config((work / "stell.yaml").string()));
+  }
+
+  fs::remove_all(work);
+}
+
 MESHX_TEST("Phase F4: Project FEM workflow, recipe, C ABI, and Exodus re-import") {
   if (!is_gmsh_backend_available()) return;
 

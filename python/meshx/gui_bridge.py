@@ -167,6 +167,16 @@ def connect_gui(socket_path: str | Path | None = None) -> GuiClient:
         return GuiClient(socket_path)
     env_sock = os.environ.get("MESHX_GUI_SOCKET")
     if env_sock and env_sock.lower() not in ("off", "0"):
+        if Path(env_sock).exists():
+            try:
+                GuiClient(env_sock, timeout=1.0).ping()
+                return GuiClient(env_sock)
+            except (OSError, RuntimeError):
+                pass
+        # Fallback if a workspace config (e.g. .vscode/mcp.json) points to an old closed GUI socket.
+        live = discover_gui_sessions()
+        if live:
+            return GuiClient(live[0]["socket"])
         return GuiClient(env_sock)
     live = discover_gui_sessions()
     if not live:

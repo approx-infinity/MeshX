@@ -35,7 +35,28 @@ QIcon make_bg_swatch_icon(Rgb top, Rgb bot) {
   return QIcon(pm);
 }
 
+class LambdaUndoCommand : public QUndoCommand {
+ public:
+  LambdaUndoCommand(const QString& text, std::function<void()> undo_fn, std::function<void()> redo_fn)
+      : QUndoCommand(text), undo_fn_(std::move(undo_fn)), redo_fn_(std::move(redo_fn)) {}
+  void undo() override { if (undo_fn_) undo_fn_(); }
+  void redo() override {
+    if (first_) { first_ = false; return; }
+    if (redo_fn_) redo_fn_();
+  }
+ private:
+  std::function<void()> undo_fn_;
+  std::function<void()> redo_fn_;
+  bool first_ = true;
+};
+
 }  // namespace
+
+void MainWindow::push_metadata_undo(const QString& text,
+                                    std::function<void()> undo_fn,
+                                    std::function<void()> redo_fn) {
+  undo_stack_.push(new LambdaUndoCommand(text, std::move(undo_fn), std::move(redo_fn)));
+}
 
 void MainWindow::wire_edit_actions() {
   if (act_delete_) act_delete_->setEnabled(!app_state_.selection().volumes.empty());

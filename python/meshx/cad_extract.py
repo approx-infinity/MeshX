@@ -54,6 +54,42 @@ def is_paramak_shape(obj: Any) -> bool:
     )
 
 
+def is_parastell_stellarator(obj: Any) -> bool:
+    return (not is_cq_assembly(obj)) and hasattr(obj, "invessel_build") and hasattr(obj, "magnet_set") and (
+        "parastell" in _mod(obj) or hasattr(obj, "construct_invessel_build")
+    )
+
+
+def is_parastell_invessel(obj: Any) -> bool:
+    return (
+        (not is_cq_assembly(obj))
+        and (not is_parastell_stellarator(obj))
+        and hasattr(obj, "Components")
+        and hasattr(obj, "extract_solids_and_mat_tags")
+    )
+
+
+def is_parastell_magnets(obj: Any) -> bool:
+    return (not is_cq_assembly(obj)) and hasattr(obj, "coil_solids") and hasattr(obj, "all_coil_solids")
+
+
+def _parastell_default_color(tag: str) -> tuple[float, float, float]:
+    k = tag.lower()
+    if "plasma" in k:
+        return (0.88, 0.25, 0.72)
+    if "sol" in k or "chamber" in k or "vacuum" in k:
+        return (0.55, 0.75, 0.92)
+    if "first" in k or "wall" in k:
+        return (0.62, 0.68, 0.76)
+    if "blanket" in k or "breeder" in k:
+        return (0.18, 0.65, 0.45)
+    if "shield" in k:
+        return (0.28, 0.45, 0.78)
+    if "coil" in k or "magnet" in k or "case" in k or "winding" in k:
+        return (0.82, 0.48, 0.18)
+    return (0.45, 0.58, 0.72)
+
+
 def is_build123d(obj: Any) -> bool:
     return (
         not is_cq_assembly(obj)
@@ -138,6 +174,59 @@ def extract_solids(obj: Any) -> tuple[list[ExtractedSolid], int]:
     def walk(cur: Any, *, name: str = "", material: str = "", color: Any = None, grp: int | None = None) -> None:
         if cur is None:
             return
+        if is_parastell_stellarator(cur):
+            ivb = getattr(cur, "invessel_build", None)
+            mag = getattr(cur, "magnet_set", None)
+            if ivb is None and mag is None:
+                raise ValueError(
+                    "ParaStell Stellarator has no constructed geometry; call "
+                    "construct_invessel_build() and/or construct_magnets_from_filaments()."
+                )
+            if ivb is not None:
+                walk(ivb, color=color)
+            if mag is not None:
+                walk(mag, color=color)
+            return
+
+        if is_parastell_invessel(cur):
+            if getattr(cur, "use_pydagmc", False) and not getattr(cur, "Components", None):
+                raise ValueError(
+                    "ParaStell InVesselBuild with use_pydagmc=True skips CadQuery solids; "
+                    "use use_pydagmc=False for MeshX extraction."
+                )
+            comps = getattr(cur, "Components", None) or {}
+            rb = getattr(cur, "radial_build", None)
+            rb_map = getattr(rb, "radial_build", None) or {}
+            if isinstance(comps, Mapping) and comps:
+                for comp_name, solid_obj in comps.items():
+                    meta = rb_map.get(comp_name, {}) if isinstance(rb_map, Mapping) else {}
+                    mat = (meta.get("mat_tag") if isinstance(meta, Mapping) else None) or str(comp_name)
+                    col = color if color is not None else _parastell_default_color(f"{comp_name} {mat}")
+                    walk(solid_obj, name=str(comp_name), material=str(mat), color=col, grp=next_group())
+                return
+            solids_list, mat_tags_list = cur.extract_solids_and_mat_tags()
+            for idx, (solid_obj, mat) in enumerate(zip(solids_list, mat_tags_list), start=1):
+                nm = f"invessel_{idx:02d}"
+                col = color if color is not None else _parastell_default_color(str(mat))
+                walk(solid_obj, name=nm, material=str(mat), color=col, grp=next_group())
+            return
+
+        if is_parastell_magnets(cur):
+            coil_groups = list(getattr(cur, "coil_solids", None) or [])
+            raw_mat = getattr(cur, "mat_tag", None) or material or "magnets"
+            col = color if color is not None else _parastell_default_color("magnet")
+            has_pair_tags = isinstance(raw_mat, (list, tuple)) and len(raw_mat) >= 2
+            for idx, coil_item in enumerate(coil_groups, start=1):
+                parts = list(coil_item) if isinstance(coil_item, (list, tuple)) else [coil_item]
+                if len(parts) == 2 and has_pair_tags:
+                    walk(parts[0], name=f"coil_{idx:02d}_case", material=str(raw_mat[0]), color=col, grp=next_group())
+                    walk(parts[1], name=f"coil_{idx:02d}_winding", material=str(raw_mat[1]), color=col, grp=next_group())
+                else:
+                    tag = str(raw_mat[0] if isinstance(raw_mat, (list, tuple)) else raw_mat)
+                    for part in parts:
+                        walk(part, name=f"coil_{idx:02d}", material=tag, color=col, grp=next_group())
+            return
+
         if is_paramak_reactor(cur):
             if not getattr(cur, "shapes_and_components", None) and hasattr(cur, "create_solids"):
                 cur.create_solids()

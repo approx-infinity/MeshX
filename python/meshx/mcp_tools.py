@@ -11,8 +11,10 @@ from typing import Any
 from .gui_bridge import GuiClient, connect_gui, discover_gui_sessions
 from .project import Project, inspect_file, is_gmsh_available, verify_h5m
 from .pycad_introspect import (
+    get_domain_cookbook,
     inspect_python_cad_api,
     render_paramak_tokamak_script,
+    render_parastell_stellarator_script,
     validate_python_cad_script,
 )
 
@@ -174,7 +176,7 @@ def build_tool_specs() -> list[dict[str, Any]]:
         },
         {
             "name": "meshx_import_python_script",
-            "description": "Execute a Paramak/CadQuery/build123d Python script file or inline script_code and import its solids.",
+            "description": "Execute a ParaStell/Paramak/CadQuery/build123d Python script or ParaStell YAML config file (or inline script_code) and import its solids.",
             "inputSchema": _schema(
                 {
                     **_SESSION_PROP,
@@ -575,7 +577,7 @@ def build_tool_specs() -> list[dict[str, Any]]:
         },
         {
             "name": "meshx_inspect_python_api",
-            "description": "Inspect the installed Python CAD library (e.g., 'paramak', 'cadquery', 'build123d') for exact version, symbols, enums, and function signatures before writing scripts.",
+            "description": "Inspect the installed Python CAD library (e.g., 'paramak', 'parastell', 'cadquery', 'build123d') for exact version, symbols, enums, and function signatures before writing scripts.",
             "inputSchema": _schema(
                 {
                     "module": {"type": "string", "default": "paramak"},
@@ -585,8 +587,13 @@ def build_tool_specs() -> list[dict[str, Any]]:
             ),
         },
         {
+            "name": "meshx_get_cookbook",
+            "description": "Return a verified MeshX scripting cookbook for 'parastell', 'paramak', 'cadquery', 'dagmc', or 'fem'.",
+            "inputSchema": _schema({"topic": {"type": "string", "default": "parastell"}}),
+        },
+        {
             "name": "meshx_validate_python_script",
-            "description": "Dry-run and validate a Python CAD script (Paramak/CadQuery/build123d) in an isolated temporary Project without editing or affecting the live GUI. ALWAYS call this and get valid=true before calling meshx_gui_set_script.",
+            "description": "Dry-run and validate a Python CAD script (ParaStell/Paramak/CadQuery/build123d) in an isolated temporary Project without editing or affecting the live GUI. ALWAYS call this and get valid=true before calling meshx_gui_set_script.",
             "inputSchema": _schema(
                 {
                     "script_code": {"type": "string"},
@@ -618,6 +625,29 @@ def build_tool_specs() -> list[dict[str, Any]]:
                 }
             ),
         },
+        {
+            "name": "meshx_build_parastell_stellarator_script",
+            "description": "Generate a verified ParaStell `parastell.Stellarator` Python script (`cm` radial build, `use_pydagmc=False`, `result = stellarator`, zero unwanted file exports) ready to validate or customize.",
+            "inputSchema": _schema(
+                {
+                    "vmec_file": {"type": "string", "default": "wout_vmec.nc"},
+                    "toroidal_extent": {"type": "number", "default": 90.0},
+                    "num_toroidal": {"type": "integer", "default": 5},
+                    "num_poloidal": {"type": "integer", "default": 17},
+                    "wall_s": {"type": "number", "default": 1.1},
+                    "repeat": {"type": "integer", "default": 0},
+                    "num_ribs": {"type": "integer", "default": 21},
+                    "num_rib_pts": {"type": "integer", "default": 31},
+                    "first_wall_cm": {"type": "number", "default": 5.0},
+                    "blanket_cm": {"type": "number", "default": 40.0},
+                    "shield_cm": {"type": "number", "default": 25.0},
+                    "coils_file": {"type": "string"},
+                    "coil_width_cm": {"type": "number", "default": 20.0},
+                    "coil_thickness_cm": {"type": "number", "default": 25.0},
+                    "case_thickness_cm": {"type": "number", "default": 0.0},
+                }
+            ),
+        },
     ]
 
 
@@ -637,6 +667,9 @@ def dispatch_tool(
             symbols=args.get("symbols"),
             python_executable=args.get("python_executable"),
         )
+    if name == "meshx_get_cookbook":
+        topic = str(args.get("topic") or "parastell")
+        return {"topic": topic, "cookbook": get_domain_cookbook(topic)}
     if name == "meshx_validate_python_script":
         return validate_python_cad_script(
             str(args.get("script_code") or ""),
@@ -659,6 +692,25 @@ def dispatch_tool(
             elongation=float(args.get("elongation", 2.0)),
             triangularity=float(args.get("triangularity", 0.55)),
             rotation_angle=float(args.get("rotation_angle", 360.0)),
+        )
+        return {"script_code": script}
+    if name == "meshx_build_parastell_stellarator_script":
+        script = render_parastell_stellarator_script(
+            vmec_file=str(args.get("vmec_file") or "wout_vmec.nc"),
+            toroidal_extent=float(args.get("toroidal_extent", 90.0)),
+            num_toroidal=int(args.get("num_toroidal", 5)),
+            num_poloidal=int(args.get("num_poloidal", 17)),
+            wall_s=float(args.get("wall_s", 1.1)),
+            repeat=int(args.get("repeat", 0)),
+            num_ribs=int(args.get("num_ribs", 21)),
+            num_rib_pts=int(args.get("num_rib_pts", 31)),
+            first_wall_cm=float(args.get("first_wall_cm", 5.0)),
+            blanket_cm=float(args.get("blanket_cm", 40.0)),
+            shield_cm=float(args.get("shield_cm", 25.0)),
+            coils_file=args.get("coils_file") or None,
+            coil_width_cm=float(args.get("coil_width_cm", 20.0)),
+            coil_thickness_cm=float(args.get("coil_thickness_cm", 25.0)),
+            case_thickness_cm=float(args.get("case_thickness_cm", 0.0)),
         )
         return {"script_code": script}
     if name == "meshx_capabilities":

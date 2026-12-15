@@ -39,6 +39,7 @@ Contents
    gui
    cli_and_recipes
    mcp_and_agents
+   agent_guide
    architecture
    api_python
    api_cpp

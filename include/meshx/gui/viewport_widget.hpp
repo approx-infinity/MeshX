@@ -50,7 +50,13 @@ enum class PickMode {
   LassoRegion = 4,
   PlaceZone = 5,
   EraseRegion = 6,
+  Edge = 7,
 };
+
+inline bool is_region_pick_mode(PickMode m) {
+  return m == PickMode::PaintRegion || m == PickMode::LassoRegion ||
+         m == PickMode::PlaceZone || m == PickMode::EraseRegion;
+}
 
 enum class MeasurePlane {
   Dist3D = 0,
@@ -107,6 +113,8 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   void set_selected_volumes(const std::set<std::uint32_t>& vols);
   void set_selected_surface(std::uint32_t surf_id);
   void set_selected_surfaces(const std::set<std::uint32_t>& surf_ids);
+  void set_selected_edge(std::uint32_t edge_id);
+  std::uint32_t selected_edge() const { return selected_edge_; }
   void set_highlighted_nodeset(const std::vector<std::uint32_t>& node_indices,
                                const std::set<std::uint32_t>& surface_ids = {});
   const std::set<std::uint32_t>& selected_surfaces() const { return selected_surfaces_; }
@@ -139,6 +147,7 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
  signals:
   void selection_changed(const std::set<std::uint32_t>& selected_volumes);
   void surface_selected(std::uint32_t surface_id);
+  void edge_selected(std::uint32_t edge_id);
   void visibility_changed(const std::set<std::uint32_t>& hidden_volumes);
   void assign_material_requested(const std::set<std::uint32_t>& volume_ids);
   void delete_selected_requested();
@@ -181,6 +190,11 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   void destroy_tet_slice_gl();
   void rebuild_and_upload_tet_slice();
   void draw_tet_slice();
+  void setup_sel_edge_gl();
+  void destroy_sel_edge_gl();
+  void rebuild_sel_edge_buffer();
+  void draw_selected_edge();
+  std::uint32_t pick_edge_at(const QPoint& pos) const;
   void rebuild_tet_wireframe_cpu();
   void draw_tet_wireframe();
   void setup_region_gl();
@@ -277,6 +291,7 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   std::uint32_t hovered_volume_ = 0;
   std::uint32_t selected_surface_ = 0;
   std::set<std::uint32_t> selected_surfaces_;
+  std::uint32_t selected_edge_ = 0;
   std::vector<Vec3> highlighted_node_points_;
   PickMode pick_mode_ = PickMode::Volume;
   MeasurePlane measure_plane_ = MeasurePlane::Dist3D;
@@ -308,6 +323,10 @@ class ViewportWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
   GLuint tet_slice_edge_vbo_ = 0;
   GLuint tet_wire_vao_ = 0;
   GLuint tet_wire_vbo_ = 0;
+  std::vector<float> sel_edge_vertex_data_;
+  bool sel_edge_dirty_ = false;
+  GLuint sel_edge_vao_ = 0;
+  GLuint sel_edge_vbo_ = 0;
   std::vector<api::RefinementRegionInfo> refinement_regions_;
   std::uint32_t active_region_id_ = 0;
   api::RefinementRegionInfo preview_region_;

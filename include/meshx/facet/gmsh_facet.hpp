@@ -61,7 +61,8 @@ std::string build_gmsh_geo_script(const std::string& brep_filename,
                                   const std::string& msh_filename,
                                   const geom::Model& model,
                                   const FacetingSpec& spec,
-                                  bool safe_fallback = false);
+                                  bool safe_fallback = false,
+                                  bool single_thread_2d = false);
 
 // Parse ASCII Gmsh .msh v4.1 ($Entities, $Nodes, $Elements triangles).
 Result<GmshMshData> parse_gmsh_msh4(std::string_view msh_path);

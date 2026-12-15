@@ -74,17 +74,14 @@ void test_theme_and_icons() {
   const QColor dc = icon_color_for_theme(ThemeMode::Dark);
   GUI_REQUIRE(lc != dc);
 
-  for (IconId id : {IconId::AppLogo, IconId::Import, IconId::Export, IconId::Recipe,
-                    IconId::Script, IconId::RunAll, IconId::Heal, IconId::Imprint,
-                    IconId::Materials, IconId::Boundary, IconId::Graveyard,
-                    IconId::Facet, IconId::Verify, IconId::PickVolume,
-                    IconId::PickSurface, IconId::Measure, IconId::Shaded,
-                    IconId::Wireframe, IconId::XRay, IconId::FitView,
-                    IconId::ViewIso, IconId::ViewFront, IconId::ViewRight,
-                    IconId::ViewTop, IconId::Grid, IconId::Ortho,
-                    IconId::ClipPlane, IconId::EyeOn, IconId::EyeOff, IconId::PaintBrush, IconId::Lasso, IconId::ZoneBox,
-                    IconId::ThemeToggle, IconId::Cancel, IconId::Trash, IconId::Eraser,
-                    IconId::FemMesh, IconId::FemRefine, IconId::PoorMarkers, IconId::ColorBy}) {
+  for (IconId id : {IconId::AppLogo, IconId::Import, IconId::Export, IconId::Recipe, IconId::Script,
+                    IconId::RunAll, IconId::Heal, IconId::Imprint, IconId::Materials, IconId::Boundary,
+                    IconId::Graveyard, IconId::Facet, IconId::Verify, IconId::PickVolume, IconId::PickSurface,
+                    IconId::PickEdge, IconId::Measure, IconId::Shaded, IconId::Wireframe, IconId::XRay,
+                    IconId::FitView, IconId::ViewIso, IconId::ViewFront, IconId::ViewRight, IconId::ViewTop,
+                    IconId::Grid, IconId::Ortho, IconId::ClipPlane, IconId::EyeOn, IconId::EyeOff,
+                    IconId::PaintBrush, IconId::Lasso, IconId::ZoneBox, IconId::ThemeToggle, IconId::Cancel,
+                    IconId::Trash, IconId::Eraser, IconId::FemMesh, IconId::FemRefine, IconId::PoorMarkers, IconId::ColorBy}) {
     const QIcon icon = make_icon(id, lc, 24);
     GUI_REQUIRE(!icon.isNull());
   }
@@ -372,13 +369,19 @@ void test_main_window_smoke() {
   win.execute_command("clip off", false);
   GUI_REQUIRE(hud->isHidden());
 
-  // Verify MainToolBar has Grid (default off), Ortho, Color By, Clip, Edges, Shaded, Wireframe, X-Ray icons
-  QAction* grid_act = nullptr;
-  QAction* ortho_act = nullptr;
+  // Verify MainToolBar has Grid (default off), Ortho, Color By, Clip, Edges, Shaded, Wireframe, X-Ray, Edge icons
+  QAction *grid_act = nullptr, *ortho_act = nullptr;
   for (QAction* a : win.findChildren<QAction*>()) {
-    if (a->text() == "Grid") grid_act = a;
-    else if (a->text() == "Ortho") ortho_act = a;
+    if (a->text() == "Grid") grid_act = a; else if (a->text() == "Ortho") ortho_act = a;
   }
+  QToolButton* edge_btn = nullptr;
+  for (auto* b : win.findChildren<QToolButton*>()) if (b->accessibleName() == "Edge") edge_btn = b;
+  GUI_REQUIRE(edge_btn != nullptr);
+  edge_btn->click(); GUI_REQUIRE(edge_btn->isChecked()); win.app_state()->select_edge(1);
+  GUI_REQUIRE(win.properties_panel()->current_page_index() == 4 && win.viewport()->selected_edge() == 1);
+  win.execute_command("meshsize curve 1 0.1 0.5", false); GUI_REQUIRE(win.snapshot().curve_mesh_sizes.count(1) == 1);
+  win.app_state()->clear_selection(); GUI_REQUIRE(win.properties_panel()->current_page_index() == 0 && win.viewport()->selected_edge() == 0);
+  win.execute_command("meshsize clear", false);
   GUI_REQUIRE(grid_act && !grid_act->isChecked());
   win.execute_command("ortho on", false);
   win.execute_command("colorby material", false);
@@ -458,14 +461,10 @@ void test_compact_dialogs() {
       GUI_REQUIRE(!dlg->grab().isNull()); dlg->reject();
     }
   });
-  const QStringList res = open_files_dialog(
-      &host, "Import CAD, Mesh, or DAGMC File(s)",
-      "All Supported (*.step *.stp);;All Files (*)");
-  GUI_REQUIRE(res.isEmpty());
-  GUI_REQUIRE(non_native);
-  GUI_REQUIRE(detail_view);
-  GUI_REQUIRE(w > 400 && w <= 640);
-  GUI_REQUIRE(h > 300 && h <= 420);
+  const QStringList res = open_files_dialog(&host, "Import CAD, Mesh, or DAGMC File(s)",
+                                          "All Supported (*.step *.stp);;All Files (*)");
+  GUI_REQUIRE(res.isEmpty() && non_native && detail_view);
+  GUI_REQUIRE(w > 400 && w <= 640 && h > 300 && h <= 420);
 
   auto unsaved_dlg = create_unsaved_changes_dialog(&host);
   unsaved_dlg->show();

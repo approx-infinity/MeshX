@@ -239,7 +239,140 @@ def test_cad_extract_and_unit_scaling():
     assert len(bd_entries) == 2
     assert bd_entries[0].name == "inboard_shield" and bd_entries[0].color == (0.2, 0.3, 0.8)
     assert bd_entries[1].name == "plasma" and bd_entries[1].color == (0.9, 0.2, 0.7)
-    print("cad_extract & Paramak/CadQuery tests PASSED!")
+
+    # Verify ParaStell Stellarator / InVesselBuild / MagnetSet extraction rules
+    FakeStellarator = type(
+        "Stellarator", (), {"__module__": "parastell.parastell"}
+    )
+    FakeRadialBuild = type(
+        "RadialBuild", (), {"__module__": "parastell.invessel_build"}
+    )
+    FakeInVessel = type(
+        "InVesselBuild", (), {"__module__": "parastell.invessel_build"}
+    )
+    FakeMagnets = type(
+        "MagnetSetFromFilaments", (), {"__module__": "parastell.magnet_coils"}
+    )
+
+    rb = FakeRadialBuild()
+    rb.radial_build = {
+        "first_wall": {"mat_tag": "tungsten"},
+        "blanket": {"mat_tag": "Li4SiO4"},
+    }
+    ivb = FakeInVessel()
+    ivb.use_pydagmc = False
+    ivb.radial_build = rb
+    ivb.Components = {
+        "first_wall": MockShape("FW"),
+        "blanket": MockShape("BLK"),
+    }
+    ivb.extract_solids_and_mat_tags = lambda: (
+        [ivb.Components["first_wall"], ivb.Components["blanket"]],
+        ["tungsten", "Li4SiO4"],
+    )
+    ivb.construct_invessel_build = None
+
+    mags = FakeMagnets()
+    mags.mat_tag = ("steel", "copper")
+    mags.coil_solids = [[MockShape("COIL1_CASE"), MockShape("COIL1_WIND")]]
+    mags.all_coil_solids = mags.coil_solids[0]
+
+    stell = FakeStellarator()
+    stell.invessel_build = ivb
+    stell.magnet_set = mags
+    stell.construct_invessel_build = lambda *a, **k: None
+
+    ps_entries, ps_groups = extract_solids(stell)
+    assert ps_groups == 4 and len(ps_entries) == 4
+    assert [(e.name, e.material) for e in ps_entries] == [
+        ("first_wall", "tungsten"),
+        ("blanket", "Li4SiO4"),
+        ("coil_01_case", "steel"),
+        ("coil_01_winding", "copper"),
+    ]
+
+    empty_ivb = FakeInVessel()
+    empty_ivb.use_pydagmc = True
+    empty_ivb.Components = {}
+    empty_ivb.extract_solids_and_mat_tags = lambda: ([], [])
+    try:
+        extract_solids(empty_ivb)
+        raise AssertionError("Expected ValueError for use_pydagmc=True InVesselBuild")
+    except ValueError:
+        pass
+
+    # Verify Phase 5 ParaStell YAML loader schema & wrapper synthesis
+    from meshx.parastell_loader import (
+        build_stellarator_from_yaml,
+        generate_parastell_yaml_wrapper_code,
+        is_parastell_yaml_dict,
+    )
+
+    assert is_parastell_yaml_dict({"vmec_file": "wout.nc", "invessel_build": {}})
+    assert not is_parastell_yaml_dict({"input": "a.step", "output": "b.h5m"})
+    code_y = generate_parastell_yaml_wrapper_code("/tmp/sub/parastell_cfg.yaml")
+    assert "parastell.Stellarator" in code_y and "_kw['use_pydagmc'] = False" in code_y
+
+    # Verify build_stellarator_from_yaml resolves relative paths & forces use_pydagmc=False
+    import sys as _sys
+    import types as _types
+
+    with tempfile.TemporaryDirectory() as ytmp:
+        yp = Path(ytmp) / "model.yaml"
+        yp.write_text(
+            "vmec_file: eq/wout.nc\n"
+            "invessel_build:\n"
+            "  toroidal_angles: [0.0, 90.0]\n"
+            "  poloidal_angles: [0.0, 360.0]\n"
+            "  wall_s: 1.1\n"
+            "  radial_build: {}\n"
+            "  use_pydagmc: true\n"
+            "magnet_coils:\n"
+            "  coils_file: eq/coils.txt\n"
+            "  width: 10.0\n"
+            "  thickness: 15.0\n"
+            "  toroidal_extent: 90.0\n",
+            encoding="utf-8",
+        )
+        seen_calls = {}
+        fake_ps = _types.ModuleType("parastell")
+
+        class _MockStell:
+            def __init__(self, vf):
+                seen_calls["vmec"] = vf
+
+            def construct_invessel_build(self, *a, **kw):
+                seen_calls["ivb"] = kw
+
+            def construct_magnets_from_filaments(self, coils_file, **kw):
+                seen_calls["coils"] = coils_file
+
+        fake_ps.Stellarator = _MockStell
+        fake_yaml = _types.ModuleType("yaml")
+        fake_yaml.safe_load = lambda txt: {
+            "vmec_file": "eq/wout.nc",
+            "invessel_build": {"wall_s": 1.1, "use_pydagmc": True},
+            "magnet_coils": {"coils_file": "eq/coils.txt", "width": 10.0, "thickness": 15.0, "toroidal_extent": 90.0},
+        }
+        old_ps, old_ym = _sys.modules.get("parastell"), _sys.modules.get("yaml")
+        _sys.modules["parastell"] = fake_ps
+        _sys.modules["yaml"] = fake_yaml
+        try:
+            st_obj = build_stellarator_from_yaml(yp)
+            assert isinstance(st_obj, _MockStell)
+            assert seen_calls["vmec"] == str((Path(ytmp) / "eq/wout.nc").resolve())
+            assert seen_calls["coils"] == str((Path(ytmp) / "eq/coils.txt").resolve())
+            assert seen_calls["ivb"]["use_pydagmc"] is False
+        finally:
+            if old_ps is None:
+                _sys.modules.pop("parastell", None)
+            else:
+                _sys.modules["parastell"] = old_ps
+            if old_ym is None:
+                _sys.modules.pop("yaml", None)
+            else:
+                _sys.modules["yaml"] = old_ym
+    print("cad_extract & Paramak/ParaStell/CadQuery tests PASSED!")
 
 
 def test_volume_rename_and_material_mapping():

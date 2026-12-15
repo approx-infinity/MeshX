@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "meshx/facet/gmsh_facet.hpp"
+#include "meshx/core/logger.hpp"
 
 #include <BRepTools.hxx>
 #include <fcntl.h>
@@ -124,6 +125,22 @@ Status run_gmsh_process(const std::string& gmsh_bin,
   return Status::ok();
 }
 
+void emit_mt_fallback_warn(const ProgressSink& progress, std::string_view reason) {
+  const std::string msg =
+      std::string(reason) +
+      "; switching to single-threaded 2D meshing (MaxNumThreads2D=1).";
+  Logger{}.warn(msg);
+  report_progress(progress, 0.5, msg);
+}
+
+std::size_t count_model_open_edges(const FacetModel& model) {
+  std::size_t total = 0;
+  for (std::uint32_t vi = 0; vi < model.volumes.size(); ++vi) {
+    total += count_volume_open_edges(model, vi);
+  }
+  return total;
+}
+
 }  // namespace
 
 std::string find_gmsh_executable() {
@@ -152,22 +169,40 @@ void emit_gmsh_sizing_fields(std::ostringstream& out,
                              const FacetingSpec& spec,
                              const GmshSizingPlan& plan,
                              bool safe_fallback);
+void emit_mt_fallback_warn(const ProgressSink& progress, std::string_view reason) {
+  const std::string msg =
+      std::string(reason) +
+      "; switching to single-threaded 2D meshing (MaxNumThreads2D=1).";
+  Logger{}.warn(msg);
+  report_progress(progress, 0.5, msg);
+}
+
+std::size_t count_model_open_edges(const FacetModel& model) {
+  std::size_t total = 0;
+  for (std::uint32_t vi = 0; vi < model.volumes.size(); ++vi) {
+    total += count_volume_open_edges(model, vi);
+  }
+  return total;
+}
+
 }  // namespace detail
 
 std::string build_gmsh_geo_script(const std::string& brep_filename,
                                   const std::string& msh_filename,
                                   const geom::Model& model,
                                   const FacetingSpec& spec,
-                                  bool safe_fallback) {
+                                  bool safe_fallback,
+                                  bool single_thread_2d) {
   const double ang = std::clamp(spec.angular_deg > 0.0 ? spec.angular_deg : 15.0, 1.0, 60.0);
   const int pts_per_circle = std::max(12, static_cast<int>(std::lround(360.0 / ang)));
   const int nthreads = safe_fallback ? 1 : resolve_gmsh_threads(spec);
+  const int threads_2d = (safe_fallback || single_thread_2d) ? 1 : nthreads;
   const GmshSizingPlan plan = plan_gmsh_sizing(model, spec);
 
   std::ostringstream out;
   out << std::setprecision(12);
   out << "SetFactory(\"OpenCASCADE\");\nGeneral.NumThreads = " << nthreads << ";\n"
-      << "Mesh.MaxNumThreads1D = 1;\nMesh.MaxNumThreads2D = " << (safe_fallback ? 1 : nthreads)
+      << "Mesh.MaxNumThreads1D = 1;\nMesh.MaxNumThreads2D = " << threads_2d
       << ";\nMesh.MaxNumThreads3D = " << nthreads << ";\n"
       << "Merge \"" << brep_filename << "\";\n";
   int alg2d = safe_fallback ? 1 : (spec.gmsh_algorithm_2d > 0 ? spec.gmsh_algorithm_2d : 5);
@@ -175,7 +210,8 @@ std::string build_gmsh_geo_script(const std::string& brep_filename,
     alg2d = 5;
   }
   const int alg3d = safe_fallback ? 1 : (spec.gmsh_algorithm_3d > 0 ? spec.gmsh_algorithm_3d : 10);
-  out << "Mesh.Algorithm = " << alg2d << ";\nMesh.AlgorithmSwitchOnFailure = 1;\n"
+  const int switch_on_fail = (!safe_fallback && alg2d == 6) ? 0 : 1;
+  out << "Mesh.Algorithm = " << alg2d << ";\nMesh.AlgorithmSwitchOnFailure = " << switch_on_fail << ";\n"
       << "Mesh.LcIntegrationPrecision = " << (safe_fallback ? "2e-3" : "1e-3") << ";\n"
       << "Mesh.MeshSizeFromCurvature = " << ((safe_fallback || !spec.curvature_sizing) ? 0 : pts_per_circle) << ";\n"
       << "Mesh.MeshSizeExtendFromBoundary = " << ((spec.size_gradation > 0.0) ? 1 : 0) << ";\n"
@@ -223,12 +259,33 @@ Result<FacetModel> build_facet_model_from_gmsh_msh(const geom::Model& model,
     msh_areas[mi] = surface_tris_area(msh.nodes, msh.surfaces[mi].tris);
   }
 
-  // Match each geom::Model surface to a unique Gmsh surface entity by BBox + area.
+  // Match each geom::Model surface to a unique Gmsh surface entity:
+  // first by exact OCCT face_map() tag (Gmsh numbers merged BREP faces 1..N in map order),
+  // verified by generous BBox consistency, then BBox+area greedy fallback for any remainder.
   std::vector<bool> used(msh.surfaces.size(), false);
-  std::vector<std::size_t> gmsh_for_geom(g_surfs.size(), 0);
+  std::vector<std::size_t> gmsh_for_geom(g_surfs.size(), std::numeric_limits<std::size_t>::max());
   const double diag = std::max(1e-6, model.bbox().diagonal());
+  std::unordered_map<int, std::size_t> msh_by_tag;
+  msh_by_tag.reserve(msh.surfaces.size());
+  for (std::size_t mi = 0; mi < msh.surfaces.size(); ++mi) {
+    msh_by_tag[msh.surfaces[mi].tag] = mi;
+  }
 
   for (std::size_t gi = 0; gi < g_surfs.size(); ++gi) {
+    const geom::SurfaceInfo& gs = g_surfs[gi];
+    const int occt_tag = model.face_map().FindIndex(model.face_shape(gs.id));
+    if (occt_tag <= 0) continue;
+    const auto it = msh_by_tag.find(occt_tag);
+    if (it == msh_by_tag.end() || used[it->second]) continue;
+    const auto& ms = msh.surfaces[it->second];
+    if (bbox_max_corner_diff(gs.bbox, ms.bbox) <= 0.1 * diag) {
+      used[it->second] = true;
+      gmsh_for_geom[gi] = it->second;
+    }
+  }
+
+  for (std::size_t gi = 0; gi < g_surfs.size(); ++gi) {
+    if (gmsh_for_geom[gi] != std::numeric_limits<std::size_t>::max()) continue;
     const geom::SurfaceInfo& gs = g_surfs[gi];
     std::size_t best_mi = std::numeric_limits<std::size_t>::max();
     double best_score = std::numeric_limits<double>::infinity();
@@ -289,10 +346,25 @@ Result<FacetModel> build_facet_model_from_gmsh_msh(const geom::Model& model,
       out.volumes[static_cast<std::size_t>(fs.rev_vol)].surf_indices.push_back(static_cast<std::uint32_t>(si));
   }
 
-  // Match volume tets from Gmsh dim=3 entities back onto CAD volumes (BBox + surf overlap).
+  // Match volume tets from Gmsh dim=3 entities back onto CAD volumes (exact tag, then surface overlap).
   std::vector<bool> vol_used(msh.volumes.size(), false);
+  std::unordered_map<int, std::size_t> msh_vol_by_tag;
+  for (std::size_t mv = 0; mv < msh.volumes.size(); ++mv) {
+    msh_vol_by_tag[msh.volumes[mv].tag] = mv;
+  }
   for (std::size_t vi = 0; vi < g_vols.size(); ++vi) {
     if (msh.volumes.empty()) break;
+    const int occt_vtag = model.solid_map().FindIndex(model.solid_shape(g_vols[vi].id));
+    if (occt_vtag > 0) {
+      const auto vit = msh_vol_by_tag.find(occt_vtag);
+      if (vit != msh_vol_by_tag.end() && !vol_used[vit->second] &&
+          bbox_max_corner_diff(g_vols[vi].bbox, msh.volumes[vit->second].bbox) <= 0.1 * diag) {
+        vol_used[vit->second] = true;
+        out.volumes[vi].tets = std::move(msh.volumes[vit->second].tets);
+        out.volumes[vi].tet10 = std::move(msh.volumes[vit->second].tet10);
+        continue;
+      }
+    }
     std::set<int> expected_gmsh_stags;
     for (std::uint32_t si : out.volumes[vi].surf_indices) {
       expected_gmsh_stags.insert(msh.surfaces[gmsh_for_geom[si]].tag);
@@ -345,13 +417,25 @@ Result<FacetModel> facet_gmsh_subprocess(const geom::Model& model, const Facetin
     return Result<FacetModel>::err(ErrorCode::IoError, "Failed to export B-Rep for Gmsh");
   }
 
-  auto run_attempt = [&](const FacetingSpec& active_spec, bool safe_fallback,
-                       int threads, std::string& out_log) -> Status {
+  auto run_and_parse = [&](const FacetingSpec& active_spec, bool safe_fallback,
+                           bool single_thread_2d, int threads,
+                           std::string& out_log) -> Result<FacetModel> {
+    std::error_code rm_ec;
+    std::filesystem::remove(msh_path, rm_ec);
     std::ofstream geo_out(geo_path);
-    if (!geo_out) return Status::err(ErrorCode::IoError, "Failed to write Gmsh .geo script");
-    geo_out << build_gmsh_geo_script("model.brep", "mesh.msh", model, active_spec, safe_fallback);
+    if (!geo_out) {
+      return Result<FacetModel>::err(ErrorCode::IoError, "Failed to write Gmsh .geo script");
+    }
+    geo_out << build_gmsh_geo_script("model.brep", "mesh.msh", model, active_spec,
+                                     safe_fallback, single_thread_2d);
     geo_out.close();
-    return run_gmsh_process(gmsh_bin, tmp.dir, geo_path, threads, spec.cancel, out_log);
+    Status st = run_gmsh_process(gmsh_bin, tmp.dir, geo_path, threads, spec.cancel, out_log);
+    if (st.is_err()) return Result<FacetModel>::err(st.error().code, st.error().message);
+    auto msh_res = parse_gmsh_msh4(msh_path.string());
+    if (msh_res.is_err()) {
+      return Result<FacetModel>::err(msh_res.error().code, msh_res.error().message);
+    }
+    return build_facet_model_from_gmsh_msh(model, std::move(msh_res.value()));
   };
   auto is_plc_failure = [](const std::string& log) {
     return log.find("PLC Error") != std::string::npos ||
@@ -361,32 +445,47 @@ Result<FacetModel> facet_gmsh_subprocess(const geom::Model& model, const Facetin
   const int nthreads = resolve_gmsh_threads(spec);
 
   std::string gmsh_log;
-  Status rst = run_attempt(spec, false, nthreads, gmsh_log);
-  if (rst.is_err() && rst.error().code != ErrorCode::Cancelled) {
-    std::error_code rm_ec;
-    std::filesystem::remove(msh_path, rm_ec);
-    const bool plc = is_plc_failure(gmsh_log);
-    if (plc && spec.gmsh_algorithm_2d == 6) {
-      tmp.keep = keep_tmp;
-      return Result<FacetModel>::err(rst.error().code, rst.error().message);
+  auto res = run_and_parse(spec, false, false, nthreads, gmsh_log);
+  if (res.is_ok()) {
+    if (nthreads > 1) {
+      const std::size_t open_edges = count_model_open_edges(res.value());
+      if (open_edges > 0) {
+        emit_mt_fallback_warn(
+            spec.progress,
+            "Multi-threaded Gmsh 2D meshing is not possible safely for this geometry (" +
+                std::to_string(open_edges) + " open boundary half-edge(s))");
+        std::string st_log;
+        auto st_res = run_and_parse(spec, false, true, nthreads, st_log);
+        if (st_res.is_ok() && count_model_open_edges(st_res.value()) <= open_edges) {
+          return st_res;
+        }
+      }
     }
-    FacetingSpec retry_spec = spec;
-    if (plc) retry_spec.gmsh_algorithm_2d = 6;
-    std::string fb_log;
-    Status fb_rst = run_attempt(retry_spec, !plc, plc ? nthreads : 1, fb_log);
-    if (fb_rst.is_err()) {
-      tmp.keep = keep_tmp;
-      return Result<FacetModel>::err(fb_rst.error().code, fb_rst.error().message);
-    }
-  } else if (rst.is_err()) {
-    return Result<FacetModel>::err(rst.error().code, rst.error().message);
+    return res;
+  }
+  if (res.error().code == ErrorCode::Cancelled) {
+    return res;
   }
 
-  auto msh_res = parse_gmsh_msh4(msh_path.string());
-  if (msh_res.is_err()) {
-    return Result<FacetModel>::err(msh_res.error().code, msh_res.error().message);
+  const bool plc = is_plc_failure(gmsh_log);
+  std::string fb_log;
+  if (plc && spec.gmsh_algorithm_2d == 6) {
+    if (nthreads > 1) {
+      emit_mt_fallback_warn(spec.progress, "Multi-threaded Gmsh meshing failed for this geometry");
+      auto st_res = run_and_parse(spec, false, true, nthreads, fb_log);
+      if (st_res.is_ok()) return st_res;
+    }
+    tmp.keep = keep_tmp;
+    return Result<FacetModel>::err(res.error().code, res.error().message);
   }
-  return build_facet_model_from_gmsh_msh(model, std::move(msh_res.value()));
+  FacetingSpec retry_spec = spec;
+  if (plc) retry_spec.gmsh_algorithm_2d = 6;
+  if (nthreads > 1) {
+    emit_mt_fallback_warn(spec.progress, "Multi-threaded Gmsh meshing failed for this geometry");
+  }
+  auto fb_res = run_and_parse(retry_spec, !plc, true, plc ? nthreads : 1, fb_log);
+  if (fb_res.is_err()) tmp.keep = keep_tmp;
+  return fb_res;
 }
 
 }  // namespace meshx

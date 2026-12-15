@@ -467,9 +467,8 @@ void MainWindow::setup_docks() {
     for (std::uint32_t vid : ids) { project_.set_volume_mesh_size(vid, mn, mx); command_dock_->echo_command(QString("meshsize vol %1 %2 %3").arg(vid).arg(mn).arg(mx)); }
     on_settings_changed(pipeline_state_, StepId::Facet); mark_dirty(); refresh_snapshot(); refresh_fem_views();
   });
-  connect(props_panel_, &PropertiesPanel::surface_mesh_size_requested, this, [this](std::uint32_t sid, double mn, double mx) {
-    execute_command(QString("meshsize surf %1 %2 %3").arg(sid).arg(mn).arg(mx), false);
-  });
+  connect(props_panel_, &PropertiesPanel::surface_mesh_size_requested, this, [this](std::uint32_t sid, double mn, double mx) { execute_command(QString("meshsize surf %1 %2 %3").arg(sid).arg(mn).arg(mx), false); });
+  connect(props_panel_, &PropertiesPanel::curve_mesh_size_requested, this, [this](std::uint32_t cid, double mn, double mx) { execute_command(QString("meshsize curve %1 %2 %3").arg(cid).arg(mn).arg(mx), false); });
   setup_fem_docks(scroll);
   addDockWidget(Qt::RightDockWidgetArea, pipe_dock_);
 
@@ -489,12 +488,9 @@ void MainWindow::setup_docks() {
     if (toast_) toast_->show_message("Operation error — check Console / Problems", true);
   });
   connect(command_dock_, &CommandDockWidget::diagnostic_activated, this, [this](std::uint32_t, Vec3 location) { viewport_->focus_point(location); });
-  cmd_dock_->setWidget(command_dock_);
-  addDockWidget(Qt::BottomDockWidgetArea, cmd_dock_);
-  setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
-  setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
-  resizeDocks({tree_dock_, pipe_dock_}, {305, 295}, Qt::Horizontal);
-  resizeDocks({cmd_dock_}, {305}, Qt::Vertical);
+  cmd_dock_->setWidget(command_dock_); addDockWidget(Qt::BottomDockWidgetArea, cmd_dock_);
+  setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea); setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
+  resizeDocks({tree_dock_, pipe_dock_}, {305, 295}, Qt::Horizontal); resizeDocks({cmd_dock_}, {305}, Qt::Vertical);
 }
 
 }  // namespace meshx::gui

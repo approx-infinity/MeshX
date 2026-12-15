@@ -12,6 +12,7 @@
 #include "meshx/fem/exodus_io.hpp"
 #include "meshx/fem/fem_mesh.hpp"
 #include "meshx/geom/model.hpp"
+#include "meshx/geom/queries.hpp"
 #include "meshx/verify/fem_verify.hpp"
 
 namespace meshx::api {
@@ -443,6 +444,11 @@ MeshBuffer Project::mesh_buffer() const {
       buf.tet_scaled_jacobians.insert(buf.tet_scaled_jacobians.end(), vsj.begin(), vsj.end());
     }
     for (const auto& mk : fr.markers) buf.issue_markers.push_back(DiagnosticMarker{mk.centroid, 3, mk.block_id});
+  }
+  if (!impl_->geom_model.empty()) {
+    for (const auto& seg : geom::discretize_curves(impl_->geom_model)) {
+      buf.cad_edges.push_back(EdgeSegment{seg.curve_id.value, seg.a, seg.b});
+    }
   }
   return buf;
 }

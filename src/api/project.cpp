@@ -86,6 +86,14 @@ Status Project::import_cad(std::string_view filepath, std::string_view source_un
   if (has_ext_ci(filepath, ".py")) {
     return import_python_script(filepath, "", "", source_unit);
   }
+  if (has_ext_ci(filepath, ".yaml") || has_ext_ci(filepath, ".yml")) {
+    if (is_parastell_yaml_config(filepath)) {
+      return import_python_script(filepath, "", "", source_unit);
+    }
+    return Status::err(
+        ErrorCode::InvalidArgument,
+        "YAML file is a MeshX pipeline recipe; run it with 'meshx run <recipe.yaml>'.");
+  }
   if (has_ext_ci(filepath, ".h5m")) {
     auto hres = read_h5m(filepath);
     if (hres.is_err()) return Status::err(hres.error().code, hres.error().message);

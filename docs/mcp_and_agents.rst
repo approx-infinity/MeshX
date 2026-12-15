@@ -122,6 +122,46 @@ the spawned MCP server process:
    MESHX_LIB = "/path/to/meshx/build/gui/libmeshx_c.so"
    PYTHONPATH = "/path/to/meshx/python"
 
+VS Code (``.vscode/mcp.json``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+In ``meshx-gui``, select **VS Code** from the top workbench dropdown (or
+**Tools -> Open Workspace in VS Code**) to:
+
+- Sync ``<cwd>/.vscode/mcp.json`` (for VS Code Copilot MCP) and update
+  ``~/.codex/config.toml``, ``~/.gemini/settings.json``, and ``~/.claude.json``
+  so the **OpenAI Codex VS Code extension**, **Codex CLI**, **Claude Code**,
+  and **Gemini CLI** inside VS Code connect immediately.
+- Launch VS Code directly in your current working directory with
+  ``MESHX_GUI_SOCKET``, ``MESHX_LIB``, ``PYTHONPATH``, and ``meshx-gui-ctl``
+  on ``PATH``.
+
+You can also sync any workspace from the CLI:
+
+.. code-block:: bash
+
+   PYTHONPATH=python python3 -m meshx.cli_setup --workspace /path/to/project
+
+The workspace file uses VS Code's ``servers`` schema (preserving any other
+servers already defined in ``.vscode/mcp.json``):
+
+.. code-block:: json
+
+   {
+     "servers": {
+       "meshx": {
+         "type": "stdio",
+         "command": "python3",
+         "args": ["/path/to/meshx/python/meshx/mcp_server.py"],
+         "env": {
+           "PYTHONPATH": "/path/to/meshx/python",
+           "MESHX_LIB": "/path/to/meshx/build/gui/libmeshx_c.so",
+           "MESHX_GUI_SOCKET": "/tmp/meshx-gui-<uid>/meshx-gui-<pid>.sock"
+         }
+       }
+     }
+   }
+
 Quick Stdio Smoke Check
 ^^^^^^^^^^^^^^^^^^^^^^^
 

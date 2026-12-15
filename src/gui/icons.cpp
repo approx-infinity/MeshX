@@ -352,6 +352,23 @@ void paint_core_icon(QPainter& p, IconId id, const IconPalette& pal) {
       p.drawEllipse(QPointF(12.0, 12.3), 2.1, 2.1);
       break;
     }
+    case IconId::VsCode: {
+      // Iconic folded code ribbon silhouette
+      p.setBrush(with_alpha(pal.blue, pal.dark_bg ? 110 : 85));
+      p.setPen(QPen(pal.blue, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      QPainterPath ribbon;
+      ribbon.moveTo(4.6, 8.2);
+      ribbon.lineTo(16.6, 18.8);
+      ribbon.lineTo(19.6, 17.3);
+      ribbon.lineTo(19.6, 6.7);
+      ribbon.lineTo(16.6, 5.2);
+      ribbon.lineTo(4.6, 15.8);
+      ribbon.closeSubpath();
+      p.drawPath(ribbon);
+      p.setPen(QPen(pal.sky, 1.55, Qt::SolidLine, Qt::RoundCap));
+      p.drawLine(QPointF(16.6, 5.6), QPointF(16.6, 18.4));
+      break;
+    }
     default:
       detail::paint_cad_icon(p, id, pal);
       break;

@@ -41,6 +41,10 @@ class PropertiesPanel : public QWidget {
   void set_surface_selection(
       const api::SurfaceSummary& surf,
       const std::map<std::uint32_t, api::MeshSizeOverride>& surf_overrides = {});
+  void set_edge_selection(
+      std::uint32_t edge_id,
+      const api::CurveSummary* curve,
+      const std::map<std::uint32_t, api::MeshSizeOverride>& curve_overrides = {});
 
   int current_page_index() const { return stack_ ? stack_->currentIndex() : 0; }
   QString title_text() const { return title_lbl_ ? title_lbl_->text() : QString(); }
@@ -66,8 +70,12 @@ class PropertiesPanel : public QWidget {
   void surface_mesh_size_requested(std::uint32_t surface_id,
                                    double min_size,
                                    double max_size);
+  void curve_mesh_size_requested(std::uint32_t curve_id,
+                                 double min_size,
+                                 double max_size);
 
  private:
+  void setup_edge_page();
   WorkbenchMode mode_ = WorkbenchMode::Dagmc;
   ProjectSnapshot last_snap_;
 
@@ -119,8 +127,15 @@ class PropertiesPanel : public QWidget {
   QDoubleSpinBox* sf_min_sb_ = nullptr;
   QDoubleSpinBox* sf_max_sb_ = nullptr;
 
+  // Page 4: Edge / Curve
+  QLabel* ed_id_lbl_ = nullptr;
+  QLabel* ed_len_lbl_ = nullptr;
+  QDoubleSpinBox* ed_min_sb_ = nullptr;
+  QDoubleSpinBox* ed_max_sb_ = nullptr;
+
   std::vector<std::uint32_t> current_ids_;
   std::uint32_t current_surface_id_ = 0;
+  std::uint32_t current_edge_id_ = 0;
   std::uint32_t current_fwd_vol_ = 0;
   std::uint32_t current_rev_vol_ = 0;
 };
