@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "meshx/api/project.hpp"
-#include "project_impl.hpp"
+#include "meshx/api/project_impl.hpp"
 
 #include <algorithm>
 #include <cstddef>

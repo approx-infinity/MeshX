@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-#include "icons_internal.hpp"
+#include "meshx/gui/icons_internal.hpp"
 
 namespace meshx::gui {
 namespace {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "meshx/geom/imprint.hpp"
-#include "imprint_internal.hpp"
+#include "meshx/geom/imprint_internal.hpp"
 
 #include <BOPAlgo_Builder.hxx>
 #include <BRepAlgoAPI_Common.hxx>

@@ -144,6 +144,10 @@ if(Python3_FOUND)
   set_tests_properties(mcp_server_tests PROPERTIES
     ENVIRONMENT "${_py_test_env};MESHX_CLI=$<TARGET_FILE:meshx>"
   )
+
+  add_test(NAME repo_hygiene_tests
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_repo_hygiene.py
+  )
 endif()
 
 if(MESHX_WITH_GUI)

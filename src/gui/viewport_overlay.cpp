@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "meshx/gui/viewport_overlay.hpp"
 #include "meshx/gui/viewport_scene.hpp"
-#include "viewport_viewcube.hpp"
+#include "meshx/gui/viewport_viewcube.hpp"
 
 #include <QFont>
 #include <QMatrix4x4>

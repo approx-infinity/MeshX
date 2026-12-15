@@ -6,6 +6,7 @@ Checks:
 1. Every .hpp and .cpp file is <= 500 lines.
 2. Every source file starts with an SPDX-License-Identifier header.
 3. Library include layering follows the one-way DAG in AGENTS.md.
+4. No C/C++ header files (.h/.hpp/.hh/.hxx) live under src/ (headers belong in include/).
 """
 
 from pathlib import Path
@@ -56,8 +57,12 @@ def module_of(path: Path) -> str | None:
 def main() -> int:
     errors: list[str] = []
 
-    for path in iter_files({".hpp", ".cpp", ".py"}):
+    for path in iter_files({".h", ".hh", ".hxx", ".hpp", ".cpp", ".py"}):
         rel = path.relative_to(ROOT)
+        if len(rel.parts) >= 2 and rel.parts[0] == "src" and path.suffix in {".h", ".hh", ".hxx", ".hpp"}:
+            errors.append(f"{rel}: header files must live under include/, not src/")
+        if path.suffix in {".h", ".hh", ".hxx"}:
+            continue
         lines = path.read_text(encoding="utf-8").splitlines()
 
         if path.suffix in {".hpp", ".cpp"} and len(lines) > MAX_LINES:

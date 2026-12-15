@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-#include "icons_internal.hpp"
+#include "meshx/gui/icons_internal.hpp"
 
 #include <QPainterPath>
 #include <QRadialGradient>

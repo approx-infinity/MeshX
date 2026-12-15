@@ -10,7 +10,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "exodus_cdf.hpp"
+#include "meshx/fem/exodus_cdf.hpp"
 
 namespace meshx {
 namespace {

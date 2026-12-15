@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-#include "exodus_cdf.hpp"
+#include "meshx/fem/exodus_cdf.hpp"
 
 #include <algorithm>
 #include <cstring>
