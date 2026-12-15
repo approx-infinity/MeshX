@@ -72,10 +72,20 @@ jobs:
           )
           EOF
           python -m pip install --no-deps --no-build-isolation /tmp/pymoab-build
-          python -c "import os, pymoab; os.symlink(os.environ['CONDA_PREFIX'], os.path.join(pymoab.__path__[0], 'core'))"
+          python -c '
+          import glob, os, sysconfig
+          prefix = os.environ["CONDA_PREFIX"]
+          core_dir = os.path.join(sysconfig.get_path("platlib"), "pymoab", "core")
+          os.makedirs(os.path.join(core_dir, "include"), exist_ok=True)
+          os.makedirs(os.path.join(core_dir, "lib"), exist_ok=True)
+          for p in glob.glob(os.path.join(prefix, "include", "*moab*")) + glob.glob(os.path.join(prefix, "include", "MB*")):
+              os.symlink(p, os.path.join(core_dir, "include", os.path.basename(p)))
+          for p in glob.glob(os.path.join(prefix, "lib", "libMOAB*")):
+              os.symlink(p, os.path.join(core_dir, "lib", os.path.basename(p)))
+          '
           rm -rf /tmp/moab-src /tmp/pymoab-build
           python -m pip install --no-deps stellarmesh git+https://github.com/svalinn/parastell.git
-          python -c "from pymoab import core, types; import matplotlib, parastell.parastell; print('ParaStell + PyMOAB OK')"
+          timeout 60 python -c "from pymoab import core, types; import matplotlib, parastell.parastell; print('ParaStell + PyMOAB OK')"
 
       - name: Build meshx C shared library
         shell: bash -el {0}

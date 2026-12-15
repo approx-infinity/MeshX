@@ -1,0 +1,10 @@
+ID	Area	Symptom_Or_Trigger	Rule_Summary	Enforced_By	Commit
+EXP-001	repo	Header files placed under src/	Keep all .h/.hpp/.hh/.hxx headers under include/meshx/	tools/check_repo_hygiene.py (repo_hygiene_tests)	2eac5e5
+EXP-002	gui	Pipeline cards widen 295px dock or split view clips right edge	Use ui_components compact helpers, avoid adjustSize() on CollapsibleCard, keep MainWindow minWidth<=720	tests/gui/test_pipeline_layout.cpp (pipeline_layout_tests)	8711a84,bfdbba1
+EXP-003	gui	QT_QPA_PLATFORM=offscreen segfaults on MainWindow::show()	Never call show() under offscreen QPA; use resize() + (void)win.grab() and verify xcb when DISPLAY exists	tests/gui/test_pipeline_layout.cpp	8711a84
+EXP-004	gui	PTY terminal drops trailing bytes on Linux slave close	Flush read buffer into vt_screen before stop_process() on EIO EOF	tests/gui/test_agent_bridge.cpp (agent_bridge_tests)	238aff4
+EXP-005	gui	Detached launcher log race or user HOME config leaks in GUI tests	Isolate HOME/XDG_CONFIG_HOME in temp dir and wait for launcher log marker	tests/gui/test_agent_bridge.cpp	da85f72
+EXP-006	docs-ci	conda-forge moab>=5.6 lacks pymoab; $CONDA_PREFIX symlink loops glob	Compile pymoab against libMOAB.so and symlink only core/include (*moab*,MB*) and core/lib/libMOAB*	.github/workflows/docs.yml (timeout 60)	78cd3d1
+EXP-007	parastell	construct_invessel_build 0..360 loft explodes along seam	Build one field period (0..90) and pass repeat=3 instead of lofting 0..360	examples/simple_stellarator/model.py	eb6fa75
+EXP-008	api	python_api_tests or mcp_server_tests fail against stale C ABI	Rebuild meshx_c target before running Python/MCP tests; keep OCCT/NetCDF behind meshx::api	tools/verify_change.py	834c611
+EXP-009	gui	Terminal shortcuts captured by MainWindow or missing QObject vtable	Accept ShortcutOverride (except F12) in TerminalCanvasWidget; list Q_OBJECT headers in CMakeLists.txt	tests/gui/test_agent_bridge.cpp, CMakeLists.txt	834c611

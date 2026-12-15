@@ -6,10 +6,10 @@
   </p>
   <p>
     <a href="https://approx-infinity.github.io/MeshX/">Documentation</a> ·
-    <a href="docs/installation.rst">Installation</a> ·
+    <a href="https://approx-infinity.github.io/MeshX/installation.html">Installation</a> ·
     <a href="https://github.com/approx-infinity/MeshX/releases">Releases (.deb)</a> ·
-    <a href="docs/benchmarks.rst">Benchmarks</a> ·
-    <a href="docs/examples.rst">Examples</a>
+    <a href="https://approx-infinity.github.io/MeshX/benchmarks.html">Benchmarks</a> ·
+    <a href="https://approx-infinity.github.io/MeshX/examples.html">Examples</a>
   </p>
 </div>
 
@@ -19,14 +19,7 @@
 
 **MeshX** transforms native CAD assemblies and parametric Python models into **watertight DAGMC `.h5m` geometries** for Monte Carlo radiation transport ([OpenMC](https://openmc.org/), DAG-MCNP, FLUKA, Geant4) and **conformal 3D tetrahedral meshes** for finite-element analysis (Exodus II `.exo`, ParaView `.vtu`, Gmsh `.msh`).
 
-Powered by a **C++20 OpenCASCADE** core, MeshX delivers a single, reproducible pipeline across four interfaces:
-
-| Interface | Target Workflow |
-| :--- | :--- |
-| **Python API (`import meshx`)** | Scripted workflows, Jupyter notebooks, NumPy array extraction, and Paramak / ParaStell / CadQuery integration |
-| **Command Line (`meshx`)** | Headless batch conversion, DAGMC verification, material retagging, and CI pipelines |
-| **Declarative Recipes** | Version-controlled `YAML` / `JSON` pipeline specifications for reproducible meshing |
-| **Desktop Studio (`meshx-gui`)** | Interactive Qt6 + OpenGL 3.3 viewport with entity picking, local refinement, and live diagnostics |
+Built on a **C++20 OpenCASCADE** core, MeshX exposes a single, reproducible pipeline across Python (`import meshx`), the `meshx` CLI, declarative `YAML` / `JSON` recipes, and the Qt6 + OpenGL 3.3 `meshx-gui` desktop workspace — see the [Documentation](https://approx-infinity.github.io/MeshX/) for interface guides.
 
 ---
 

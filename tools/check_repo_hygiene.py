@@ -7,6 +7,7 @@ Checks:
 2. Every source file starts with an SPDX-License-Identifier header.
 3. Library include layering follows the one-way DAG in AGENTS.md.
 4. No C/C++ header files (.h/.hpp/.hh/.hxx) live under src/ (headers belong in include/).
+5. Agent experience cards (.agents/experience/EXP-*.md) stay <= 60 lines and in sync with INDEX.tsv.
 """
 
 from pathlib import Path
@@ -91,6 +92,24 @@ def main() -> int:
                         errors.append(
                             f"{rel}:{lineno}: QInputDialog forbidden in GUI (use Inspector / MaterialsPanel)"
                         )
+
+    exp_dir = ROOT / ".agents" / "experience"
+    exp_index = exp_dir / "INDEX.tsv"
+    if exp_index.exists():
+        idx_lines = [ln for ln in exp_index.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        idx_ids: set[str] = set()
+        for ln in idx_lines[1:]:
+            cols = ln.split("\t")
+            if cols and re.fullmatch(r"EXP-\d{3}", cols[0]):
+                idx_ids.add(cols[0])
+                if not (exp_dir / f"{cols[0]}.md").is_file():
+                    errors.append(f".agents/experience/INDEX.tsv: missing card {cols[0]}.md")
+        for card in sorted(exp_dir.glob("EXP-*.md")):
+            card_lines = card.read_text(encoding="utf-8").splitlines()
+            if len(card_lines) > 60:
+                errors.append(f"{card.relative_to(ROOT)}: {len(card_lines)} lines (limit 60)")
+            if card.stem not in idx_ids:
+                errors.append(f"{card.relative_to(ROOT)}: missing row in .agents/experience/INDEX.tsv")
 
     if errors:
         print("Hygiene check FAILED:", file=sys.stderr)
